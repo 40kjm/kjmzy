@@ -7,8 +7,8 @@
   <link rel="icon" href="/favicon.ico">
   <meta property="og:image" content="/assets/cover.jpg">
   <script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
-  <link rel="stylesheet" href="/style.css?v=20261229f">
-  <link rel="stylesheet" href="/game_ui.css?v=20261229f">
+  <link rel="stylesheet" href="/style.css?v=20261229g">
+  <link rel="stylesheet" href="/game_ui.css?v=20261229g">
 </head>
 <body>
   <canvas id="starfield"></canvas>
@@ -83,7 +83,7 @@
       <div class="picker-hero">
         <div class="hero-tag">◈ GAME LIBRARY · 实时联机</div>
         <h2>今天玩点什么？</h2>
-        <p>四款经典桌游已配好服务端规则与 AI，另有《山河沙盘》原版内嵌，打开即连、建房即玩，无需任何设置。</p>
+        <p>四款经典桌游已配好服务端规则与 AI，另内嵌《山河沙盘》《江山时序》《华夏文明》《三国 SLG》等原版网页，打开即玩、无需设置。</p>
       </div>
       <div id="game-cards" class="game-cards"></div>
       <div class="picker-foot">
@@ -177,18 +177,19 @@
       </div>
     </section>
 
-    <!-- 山河沙盘：原版网页内嵌 -->
+    <!-- 原版网页内嵌通用容器（山河沙盘 / 江山时序 / 华夏文明 / 三国 SLG） -->
     <section id="view-shanhe" class="view shanhe-view hidden">
       <div class="shanhe-bar">
         <button class="btn ghost" id="btn-shanhe-back">← 返回选游</button>
-        <strong>🏯 山河沙盘</strong>
-        <span class="muted" style="font-size:11px">原版内嵌 · 使用游戏内账号与联机</span>
+        <strong id="external-title">🏯 山河沙盘</strong>
+        <span id="external-note" class="muted" style="font-size:11px">原版内嵌 · 使用游戏内账号与联机</span>
         <span style="margin-left:auto;display:flex;gap:6px">
+          <button class="mini-btn hidden" id="btn-shanhe-netcheck" title="检测本机是否能跨网直连">跨网联机自检</button>
           <button class="mini-btn" id="btn-shanhe-guide">玩法说明</button>
           <button class="mini-btn" id="btn-shanhe-new">新窗口打开 ↗</button>
         </span>
       </div>
-      <iframe id="shanhe-frame" title="山河沙盘" allow="autoplay; fullscreen; microphone; clipboard-read; clipboard-write" referrerpolicy="no-referrer"></iframe>
+      <iframe id="shanhe-frame" title="内嵌网页游戏" allow="autoplay; fullscreen; microphone; clipboard-read; clipboard-write" referrerpolicy="no-referrer"></iframe>
     </section>
   </div>
 
@@ -203,9 +204,9 @@
   </div>
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/fx.js?v=20261229f"></script>
-  <script src="/game_ui.js?v=20261229f"></script>
-  <script src="/visual.js?v=20261229f"></script>
-  <script src="/app.js?v=20261229f"></script>
+  <script src="/fx.js?v=20261229g"></script>
+  <script src="/game_ui.js?v=20261229g"></script>
+  <script src="/visual.js?v=20261229g"></script>
+  <script src="/app.js?v=20261229g"></script>
 </body>
 </html>

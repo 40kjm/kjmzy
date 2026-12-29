@@ -9,7 +9,8 @@ const S = {
   sse: null, selectedGame: null,
   voiceOn: false, voiceMuted: false, audio: null, micStream: null, node: null,
   adminTab: 'users', codesTab: 'inward', modal: '',
-  tutorial: false, selectedCards: [], catanBuild: '', avTeam: [], hintIdx: 0
+  tutorial: false, selectedCards: [], catanBuild: '', avTeam: [], hintIdx: 0,
+  externalGame: null, netCheck: null
 };
 
 function toast(msg) {
@@ -117,13 +118,57 @@ function showChat() {
   refreshConversations();
   renderChatPage();
 }
-function openShanhe(url) {
+function openShanhe(url, game) {
+  const g = game || S.games.find(x => x.external === url) || { id:'shanhe', name:'山河沙盘', external:'https://shanheshapan.us.ci/', netMode:'p2p' };
+  S.externalGame = g;
   $('view-picker').classList.add('hidden');
   $('view-lobby').classList.add('hidden');
   $('view-chat').classList.add('hidden');
   $('view-shanhe').classList.remove('hidden');
-  $('shanhe-frame').src = url || 'https://shanheshapan.us.ci/';
+  $('external-title').textContent = (g.icon ? g.icon + ' ' : '') + g.name;
+  $('external-note').textContent = (g.netLabel || '原版内嵌') + ' · 不扣小白币';
+  $('btn-shanhe-netcheck').classList.toggle('hidden', g.id !== 'shanhe');
+  const frame = $('shanhe-frame');
+  frame.title = g.name;
+  frame.src = url || g.external;
   S.chatPage = 'shanhe';
+}
+
+// ---------- 山河沙盘跨网直连自检（只探测本机 NAT，不改动内嵌网页） ----------
+function runNetCheck() {
+  S.netCheck = { state:'running', text:'正在探测本机网络（约 4 秒）…' };
+  openModal('net_check', '山河沙盘 · 跨网联机自检');
+  const RTC = window.RTCPeerConnection || window.webkitRTCPeerConnection;
+  if (!RTC) {
+    S.netCheck = { state:'err', text:'当前浏览器不支持 WebRTC，山河沙盘联机不可用。' };
+    renderModal(); return;
+  }
+  let pc = null, done = false;
+  const types = new Set();
+  const finish = (state, text) => {
+    if (done) return; done = true;
+    try { if (pc) pc.close(); } catch (e) {}
+    S.netCheck = { state, text, detail: [...types].join(' / ') || '无 ICE 候选' };
+    renderModal();
+  };
+  try {
+    pc = new RTC({ iceServers: [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.miwifi.com:3478'] }] });
+    pc.onicecandidate = e => {
+      const c = e && e.candidate && (e.candidate.candidate || '');
+      if (!c) return;
+      if (c.includes(' typ relay')) types.add('relay(TURN)');
+      else if (c.includes(' typ srflx') || c.includes(' typ prflx')) types.add('srflx(公网映射)');
+      else if (c.includes(' typ host')) types.add('host(本机)');
+    };
+    pc.createDataChannel('techmeow-probe');
+    pc.createOffer().then(o => pc.setLocalDescription(o)).catch(() => finish('err', '探测发起失败，请稍后重试。'));
+    setTimeout(() => {
+      if (types.has('relay(TURN)')) finish('warn', '你的网络需要使用 TURN 中继，而山河沙盘官方只配了 STUN，跨网直连容易失败。建议两台设备连同一 Wi-Fi，或用一台开手机热点。');
+      else if (types.has('srflx(公网映射)')) finish('ok', '检测到公网映射（srflx）：普通家庭宽带 / 4G 之间大概率可跨网直连；若对端是校园网、公司网或运营商大内网，仍可能连不上，可改用热点或本平台服务器中转游戏。');
+      else if (types.has('host(本机)')) finish('warn', '只检测到本机地址（host）：你的网络很可能处于严格 NAT / 大内网，跨网直连概率低。建议两台设备同 Wi-Fi 或手机热点，或直接玩服务器中转的三国 SLG / 本平台五款桌游。');
+      else finish('warn', '没有拿到可用 ICE 候选：当前网络可能封锁了 UDP 3478。可换 Wi-Fi / 流量重试，或使用服务器中转游戏。');
+    }, 4200);
+  } catch (e) { finish('err', '探测启动失败：' + (e.message || '未知错误')); }
 }
 
 // ---------- SSE ----------
@@ -187,8 +232,10 @@ function connectSse() {
 }
 
 // ---------- 选游页 ----------
-function shanheGuide() {
-  openModal('shanhe_guide', '山河沙盘 · 玩法说明');
+function externalGuide(game) {
+  const g = game || S.externalGame || S.games.find(x => x.id === 'shanhe') || {};
+  const key = g.guide || 'shanhe_guide';
+  openModal(key, (g.name || '山河沙盘') + ' · 玩法说明');
 }
 function renderPicker() {
   const wrap = $('game-cards');
@@ -199,12 +246,12 @@ function renderPicker() {
       <h3>${esc(g.name)}</h3>
       <p>${esc(g.desc || '')}</p>
       <div class="card-meta">
-        <span>${ext ? '原版内嵌 · 不扣小白币' : `${g.minPlayers}-${g.maxPlayers} 人 · 开房 -${S.settings.roomCost || 0} 🪙`}</span>
+        <span>${ext ? esc(g.netLabel || '原版内嵌 · 不扣小白币') : `${g.minPlayers}-${g.maxPlayers} 人 · 开房 -${S.settings.roomCost || 0} 🪙`}</span>
         <span class="badge ${g.status === 'ready' ? 'ready' : 'coming'}">${ext ? '进入即玩' : g.status === 'ready' ? '可进入' : '待接入'}</span>
       </div>
       ${g.status === 'ready' ? `<div class="card-actions">
-        ${ext ? `<button class="btn primary" data-external="${esc(g.external)}">进入山河沙盘</button>
-                <button class="btn ghost" data-shanhe-guide="1">📖 玩法说明</button>`
+        ${ext ? `<button class="btn primary" data-external="${esc(g.id)}">进入${esc(g.name)}</button>
+                <button class="btn ghost" data-external-guide="${esc(g.id)}">📖 玩法说明</button>`
              : `<button class="btn primary" data-play="${esc(g.id)}">开始对局</button>
                 <button class="btn ghost" data-tutorial="${esc(g.id)}">📖 教程模式</button>`}
       </div>` : ''}
@@ -217,15 +264,23 @@ function renderPicker() {
     el.onclick = e => { e.stopPropagation(); S.selectedGame = el.dataset.tutorial; S.tutorial = true; openTutorialGame(S.selectedGame); };
   });
   wrap.querySelectorAll('[data-external]').forEach(el => {
-    el.onclick = e => { e.stopPropagation(); openShanhe(el.dataset.external); };
+    el.onclick = e => {
+      e.stopPropagation();
+      const g = S.games.find(x => x.id === el.dataset.external);
+      if (g) openShanhe(g.external, g);
+    };
   });
-  wrap.querySelectorAll('[data-shanhe-guide]').forEach(el => {
-    el.onclick = e => { e.stopPropagation(); shanheGuide(); };
+  wrap.querySelectorAll('[data-external-guide]').forEach(el => {
+    el.onclick = e => {
+      e.stopPropagation();
+      const g = S.games.find(x => x.id === el.dataset.externalGuide);
+      externalGuide(g);
+    };
   });
   wrap.querySelectorAll('.game-card.ready').forEach(el => {
     el.onclick = () => {
       const g = S.games.find(x => x.id === el.dataset.game);
-      if (g && g.external) return openShanhe(g.external);
+      if (g && g.external) return openShanhe(g.external, g);
       S.selectedGame = el.dataset.game; S.tutorial = false; openRoomByGame(S.selectedGame);
     };
   });
@@ -234,13 +289,13 @@ function renderLobbyGames() {
   $('lobby-games').innerHTML = S.games.map(g => `
     <div class="list-item ${S.selectedGame === g.id ? 'active' : ''}" data-game="${esc(g.id)}">
       <b>${g.icon || ''} ${esc(g.name)}</b>
-      <span class="muted"> · ${g.external ? '原版内嵌 · 进入即玩' : g.status === 'ready' ? '可建房' : '待接入'}${g.external ? '' : `（${g.minPlayers}-${g.maxPlayers}人）`}</span>
+      <span class="muted"> · ${g.external ? esc(g.netLabel || '原版内嵌 · 进入即玩') : g.status === 'ready' ? '可建房' : '待接入'}${g.external ? '' : `（${g.minPlayers}-${g.maxPlayers}人）`}</span>
     </div>`).join('');
   $('lobby-games').querySelectorAll('.list-item').forEach(el => {
     el.onclick = () => {
       const g = S.games.find(x => x.id === el.dataset.game && x.status === 'ready');
       if (!g) return;
-      if (g.external) return openShanhe(g.external);
+      if (g.external) return openShanhe(g.external, g);
       S.selectedGame = g.id;
       renderLobbyGames();
     };
@@ -702,9 +757,55 @@ function renderModal() {
         《山河沙盘》为本平台<strong>原版内嵌</strong>的完整策略网页游戏，保留其原始规则、画风与联机体系。<br><br>
         · 点击「进入山河沙盘」即可在全屏窗口内直接游玩，也可点右上角「新窗口打开」。<br>
         · 进入后按页面引导创建原站账号或登录，内置新手教程与沙盘推演说明。<br>
+        · <strong>跨网联机说明</strong>：原版采用 WebRTC 点对点直连（3 个 STUN，无 TURN 中继）+ 原站 HTTP 信令，不同网络<strong>有机会直连</strong>，但在对称 NAT / 校园网 / 公司网 / 手机大内网下常失败；此时建议两台设备连同一 Wi-Fi、一台开手机热点，或在原版「手动联机」中整段粘贴 SH1 邀请码/回复码。也可点顶栏「跨网联机自检」先测本机网络。<br>
+        · 想要<strong>稳定跨网多人沙盘</strong>，推荐同页的《三国 SLG · 跨网沙盘》或本平台五款服务端权威桌游，消息全部经服务器中转，不受 NAT 影响。<br>
         · 原站账号、存档、联机房间与科技喵的小白币/账户体系各自独立，不互相扣费。<br>
         · 想返回本平台，点左上角「← 返回选游」即可。
       </p>`;
+  }
+  else if (S.modal === 'jiangshan_guide') {
+    $('modal-body').innerHTML = `
+      <p style="line-height:1.9;font-size:13px">
+        《江山时序》是中国历史交互舆图与时间轴，原站提供官方 <code>&amp;embed=1</code> 嵌入视图，本平台已按官方方式内嵌。<br><br>
+        · 拉时间轴看战国至现代的疆域与政区演进，点古城、名关可看古今沿革，点历史人物可看行迹。<br>
+        · 「点事溯局」提供秦灭六国、楚汉之争、安史之乱等<strong>双阵营事件沙盘</strong>，适合与朋友一起对照推演。<br>
+        · 单人查阅玩法，不消耗小白币，无需另建账号；返回点左上角「← 返回选游」。
+      </p>`;
+  }
+  else if (S.modal === 'chinaciv_guide') {
+    $('modal-body').innerHTML = `
+      <p style="line-height:1.9;font-size:13px">
+        《华夏文明 ChinaCiv》是 MIT 开源、零依赖的中国五千年 4X 回合制策略网页游戏，本平台直接内嵌官方发布页。<br><br>
+        · 标准中国六角舆图（含 34 省级政区、286 郡府、103 条河流），夏启通史、战国七雄、大唐盛世、大明海陆四大剧本。<br>
+        · 建城、科研、奇观、诏书、A* 寻路与 AI 对手，单机离线也能推演，不消耗小白币。<br>
+        · 返回点左上角「← 返回选游」。
+      </p>`;
+  }
+  else if (S.modal === 'slg_guide') {
+    $('modal-body').innerHTML = `
+      <p style="line-height:1.9;font-size:13px">
+        《三国 SLG · 跨网沙盘》是全服实时在线的三国策略沙盘，<strong>服务器权威 + WebSocket 中转</strong>，不同网络、不同运营商都能进同一服同玩。<br><br>
+        · 51 座三国历史固定城、1000×1000 世界大地图、45 名名将、8 种专属兵、战争迷雾与联盟国战。<br>
+        · 原生支持把自己的 AI Agent 接入战局（游戏内「复制给 AI」一键获取协议与令牌，也可装 <code>npx slg-mcp</code>）；不接入 AI 也能纯手动玩。<br>
+        · 该服有独立账号体系（Google / GitHub 一键登录），与科技喵小白币/账户互不扣费；返回点左上角「← 返回选游」。
+      </p>`;
+  }
+  else if (S.modal === 'net_check') {
+    const c = S.netCheck || { state:'running', text:'准备探测…' };
+    const color = c.state === 'ok' ? '#4ade80' : c.state === 'warn' ? '#fbbf24' : c.state === 'err' ? '#f87171' : '#93c5fd';
+    $('modal-body').innerHTML = `
+      <p style="line-height:1.9;font-size:13px">
+        <b style="color:${color}">${esc(c.text)}</b><br>
+        ${c.detail ? `<span class="muted" style="font-size:11px">ICE 候选：${esc(c.detail)}</span><br>` : ''}<br>
+        山河沙盘联机走 WebRTC 点对点，没有 TURN 中继服务器：两台设备都在普通家宽/4G 时通常能跨网直连；若一边是大内网、校园网、公司网，直连会失败。<br><br>
+        <strong>跨网联机建议</strong><br>
+        1. 两台设备连同一 Wi-Fi，或一台开手机热点、另一台连上；<br>
+        2. 原版主菜单「联机对战 → 手动联机」整段复制 SH1 邀请码 / 回复码；<br>
+        3. 需要稳定跨网多人，直接玩本平台服务端中转的《三国 SLG》或五款内置桌游。
+      </p>
+      <div class="row"><button class="btn primary" id="btn-net-retry">重新检测</button></div>`;
+    const retry = $('btn-net-retry');
+    if (retry) retry.onclick = runNetCheck;
   }
 }
 
@@ -986,8 +1087,9 @@ $('btn-logout').onclick = () => {
   showAuth();
 };
 $('btn-shanhe-back').onclick = showPicker;
-$('btn-shanhe-guide').onclick = shanheGuide;
-$('btn-shanhe-new').onclick = () => window.open('https://shanheshapan.us.ci/', '_blank', 'noopener');
+$('btn-shanhe-guide').onclick = () => externalGuide(S.externalGame);
+$('btn-shanhe-netcheck').onclick = runNetCheck;
+$('btn-shanhe-new').onclick = () => window.open((S.externalGame && S.externalGame.external) || 'https://shanheshapan.us.ci/', '_blank', 'noopener');
 $('btn-picker').onclick = showPicker;
 $('btn-enter-lobby').onclick = showLobby;
 $('btn-shop').onclick = () => openModal('shop', '皮肤商城');

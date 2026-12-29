@@ -24,7 +24,17 @@ const GAMES = [
   { id:'selftest', name:'科技喵·骰子工坊', minPlayers:2, maxPlayers:4, status:'ready', demo:true, icon:'🎲',
     desc:'联机/AI/隐藏信息/结算全流程示例，上手最快' },
   { id:'shanhe', name:'山河沙盘', minPlayers:1, maxPlayers:1, status:'ready', external:'https://shanheshapan.us.ci/',
-    icon:'🏯', desc:'原版内嵌：宣纸水墨风沙盘策略大作，自带原站账号、存档与联机，进入即玩' }
+    icon:'🏯', desc:'原版内嵌：宣纸水墨风沙盘策略大作，自带原站账号、存档与联机，进入即玩',
+    guide:'shanhe_guide', netLabel:'点对点联机 · 建议同网/热点', netMode:'p2p' },
+  { id:'jiangshan', name:'江山时序', minPlayers:1, maxPlayers:1, status:'ready', external:'https://deanchen.me/jiangshan-map/?embed=1',
+    icon:'🗺️', desc:'中国历史交互舆图与时间轴：拉轴看疆域、点地溯源、双阵营事件沙盘，官方支持嵌入',
+    guide:'jiangshan_guide', netLabel:'单人舆图 · 无需联机', netMode:'solo' },
+  { id:'chinaciv', name:'华夏文明 ChinaCiv', minPlayers:1, maxPlayers:1, status:'ready', external:'https://lijianming0705-ai.github.io/chinaciv/',
+    icon:'🏛️', desc:'开源中国五千年 4X 策略：标准中国六角舆图、夏/战国/唐/明四大剧本与 AI 对手',
+    guide:'chinaciv_guide', netLabel:'单机 AI · 无需联机', netMode:'solo' },
+  { id:'slg_three', name:'三国 SLG · 跨网沙盘', minPlayers:1, maxPlayers:1, status:'ready', external:'https://slg.yuntianyou.cc/',
+    icon:'⚔️', desc:'全服实时三国沙盘：51 座历史名城、联盟国战、服务器权威中转，不同网络可直接同玩',
+    guide:'slg_guide', netLabel:'服务器中转 · 跨网联机', netMode:'server' }
 ];
 
 let emit = () => {};
