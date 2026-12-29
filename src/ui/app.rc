@@ -1,0 +1,3 @@
+// 科技喵桌游 Win32 资源：EXE 图标与航天封面启动页
+1 ICON "cover.ico"
+101 RCDATA "cover.jpg"

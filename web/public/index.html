@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>科技喵桌游 · 联机桌游平台</title>
+  <link rel="icon" href="/favicon.ico">
+  <meta property="og:image" content="/assets/cover.jpg">
+  <script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
+  <link rel="stylesheet" href="/style.css?v=20261229d">
+  <link rel="stylesheet" href="/game_ui.css?v=20261229d">
+</head>
+<body>
+  <canvas id="starfield"></canvas>
+  <div class="ambient ambient-a"></div>
+  <div class="ambient ambient-b"></div>
+
+  <!-- 登录 / 注册 -->
+  <section id="auth-screen" class="auth-screen">
+    <div class="auth-shell">
+      <div class="cover-panel">
+        <img src="/assets/cover.jpg" alt="科技喵桌游封面" class="cover-img">
+        <div class="cover-ring"></div>
+        <div class="cover-caption"><span class="dot-live"></span> TECH MEOW · BOARD GAME STUDIO</div>
+      </div>
+      <div class="auth-card glass">
+        <div class="brand-row">
+          <div>
+            <h1>科技喵桌游</h1>
+            <p class="sub">联机对战 · 服务端 AI · 实时语音 · 小白币商城</p>
+          </div>
+        </div>
+        <div class="tabs">
+          <button class="tab active" data-auth-tab="login">登录</button>
+          <button class="tab" data-auth-tab="register">注册</button>
+        </div>
+        <form id="auth-form">
+          <label>用户名<input id="auth-username" placeholder="2-20 字符，唯一，免绑定" maxlength="20" autocomplete="username" required></label>
+          <label>密码<input id="auth-password" type="password" placeholder="至少 4 位" maxlength="64" autocomplete="current-password" required></label>
+          <button id="auth-submit" class="btn primary full" type="submit">登录</button>
+        </form>
+        <div class="auth-foot">
+          <span>用户名唯一 · 免绑定 · 数据自动保存</span>
+        </div>
+        <p class="auth-msg" id="auth-msg"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 主应用 -->
+  <div id="app-screen" class="app-screen hidden">
+    <header class="topbar glass">
+      <div class="brand-mini">
+        <img src="/assets/cover.jpg" class="logo-mini" alt="">
+        <strong>科技喵桌游</strong>
+        <span class="ver" id="ver-label">V1.0.0</span>
+        <span class="status-live"><i></i> 已自动联机</span>
+      </div>
+      <div class="top-actions">
+        <span class="coin-pill" title="小白币">🪙 <b id="coin-count">0</b> 小白币</span>
+        <button class="btn ghost" id="btn-signin">每日签到</button>
+        <button class="btn ghost" id="btn-shop">皮肤商城</button>
+        <button class="btn ghost" id="btn-codes">兑换码</button>
+        <button class="btn ghost" id="btn-account">账户设置</button>
+        <button class="btn ghost hidden" id="btn-admin">管理员</button>
+        <button class="btn ghost" id="btn-chat">💬 聊天</button>
+        <button class="btn ghost" id="btn-picker">选游</button>
+        <span class="user-chip" id="user-chip">-</span>
+        <select id="theme-select" class="select theme-select" title="界面主题">
+          <option value="space">航天深空</option>
+          <option value="neon">霓虹机甲</option>
+          <option value="sakura">樱花喵</option>
+          <option value="ocean">深海蓝调</option>
+          <option value="gold">曜金典藏</option>
+          <option value="light">清爽白昼</option>
+        </select>
+        <button class="btn ghost" id="btn-logout">退出</button>
+      </div>
+    </header>
+
+    <!-- 选游页 -->
+    <section id="view-picker" class="view picker-view">
+      <div class="picker-hero">
+        <div class="hero-tag">◈ GAME LIBRARY · 实时联机</div>
+        <h2>今天玩点什么？</h2>
+        <p>四款经典桌游已配好服务端规则与 AI，打开即连、建房即玩，无需任何设置。</p>
+      </div>
+      <div id="game-cards" class="game-cards"></div>
+      <div class="picker-foot">
+        <button class="btn primary" id="btn-enter-lobby">进入联机大厅 →</button>
+      </div>
+    </section>
+
+    <!-- 大厅 / 房间 -->
+    <section id="view-lobby" class="view lobby-view">
+      <div class="col col-left glass">
+        <div class="panel-title"><span>◧ 桌游目录</span></div>
+        <div id="lobby-games" class="list"></div>
+        <button class="btn primary full" id="btn-create-room">＋ 创建房间</button>
+        <div class="panel-title"><span>◨ 房间列表</span><button class="mini-btn" id="btn-refresh-rooms">刷新</button></div>
+        <div id="room-list" class="list"></div>
+      </div>
+
+      <div class="col col-mid glass">
+        <div class="stage-head">
+          <strong id="stage-title">未进入房间</strong>
+          <span class="status-pill" id="stage-status">大厅</span>
+        </div>
+        <div id="visual-stage" class="visual-stage"></div>
+        <div id="stage-body" class="stage-body">选一款桌游创建或加入房间，开始联机对局。</div>
+        <div id="stage-actions" class="stage-actions"></div>
+        <div class="room-bar">
+          <button class="btn primary" id="btn-start-game" disabled>开始对局</button>
+          <button class="btn ghost" id="btn-add-bot" disabled>＋ 服务端 AI</button>
+          <button class="btn ghost hidden" id="btn-delete-room">🗑 删除房间</button>
+          <span id="turn-timer" class="turn-timer hidden" title="超时由系统自动行动">⏱ --</span>
+          <span class="voice-bar">
+            <span class="wave" id="voice-wave"><i></i><i></i><i></i><i></i><i></i></span>
+            <span id="voice-indicator" class="voice-dot">● 语音待开启</span>
+            <button class="mini-btn" id="btn-mute">静音</button>
+          </span>
+        </div>
+        <div class="leave-bar">
+          <button class="btn ghost" id="btn-leave-room" disabled>🚪 退出房间</button>
+        </div>
+      </div>
+
+      <div class="col col-right glass" id="chat-dock">
+        <div class="chat-head">
+          <strong>💬 聊天</strong>
+          <span class="chat-head-tools">
+            <select id="chat-target" class="select"></select>
+            <button class="mini-btn" id="btn-chat-toggle" title="收起/展开聊天">−</button>
+          </span>
+        </div>
+        <div id="chat-messages" class="bubbles"></div>
+        <div class="chat-input">
+          <input id="chat-input" placeholder="发消息…" maxlength="200">
+          <button class="btn primary" id="btn-chat-send">发送</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 专门聊天页 -->
+    <section id="view-chat" class="view chat-view hidden">
+      <aside class="chat-side glass">
+        <div class="panel-title"><span>◈ 会话列表</span><button class="mini-btn" id="btn-refresh-conv">刷新</button></div>
+        <div id="chat-conv-list" class="conv-list"></div>
+        <div class="dm-new">
+          <input id="dm-user" placeholder="输入用户名私聊" maxlength="20">
+          <button class="btn primary full" id="btn-dm-start">发起私聊</button>
+        </div>
+      </aside>
+      <div class="chat-main glass">
+        <div class="chat-head">
+          <strong id="chat-page-title">大厅公共频道</strong>
+          <span class="muted" style="font-size:11px">支持红包 · 图片 · 文件 · 实时语音房间内自动开启</span>
+        </div>
+        <div id="chat-page-messages" class="bubbles"></div>
+        <div id="packet-form" class="packet-form hidden">
+          <span>🧧 发小白币红包</span>
+          <input id="packet-amount" type="number" min="1" value="20" placeholder="总小白币" title="总小白币">
+          <input id="packet-count" type="number" min="1" max="20" value="1" placeholder="份数" title="份数">
+          <input id="packet-wish" maxlength="40" placeholder="祝福语" title="祝福语">
+          <button class="btn primary" id="btn-packet-send">发红包</button>
+          <button class="mini-btn" id="btn-packet-cancel">取消</button>
+        </div>
+        <div class="chat-tools">
+          <button class="mini-btn" id="btn-send-redpacket" title="发小白币红包">🧧 红包</button>
+          <button class="mini-btn" id="btn-send-image" title="发送图片">🖼️ 图片</button>
+          <button class="mini-btn" id="btn-send-file" title="发送文件">📎 文件</button>
+          <input id="chat-page-input" placeholder="发消息…" maxlength="200">
+          <button class="btn primary" id="btn-chat-page-send">发送</button>
+          <input id="file-image-input" type="file" accept="image/png,image/jpeg,image/gif,image/webp" class="hidden">
+          <input id="file-any-input" type="file" class="hidden">
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <aside id="tutorial-panel" class="tut-panel hidden"></aside>
+  <div id="img-preview" class="img-preview hidden"><img alt="预览"><button class="mini-btn">✕ 关闭</button></div>
+
+  <div id="modal-mask" class="modal-mask hidden">
+    <div class="modal glass">
+      <div class="modal-head"><strong id="modal-title"></strong><button class="mini-btn" id="modal-close">✕</button></div>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/fx.js?v=20261229d"></script>
+  <script src="/game_ui.js?v=20261229d"></script>
+  <script src="/visual.js?v=20261229d"></script>
+  <script src="/app.js?v=20261229d"></script>
+</body>
+</html>

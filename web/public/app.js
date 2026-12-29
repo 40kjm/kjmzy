@@ -1,0 +1,1093 @@
+'use strict';
+const $ = id => document.getElementById(id);
+const S = {
+  token: localStorage.getItem('techmeow_token') || '',
+  user: null, authMode: 'login',
+  games: [], products: [], settings: {}, rooms: [],
+  currentRoom: null, view: null, chatTarget: 'LOBBY',
+  chats: { LOBBY: [] }, conversations: [], chatPage: 'chat',
+  sse: null, selectedGame: null,
+  voiceOn: false, voiceMuted: false, audio: null, micStream: null, node: null,
+  adminTab: 'users', codesTab: 'inward', modal: '',
+  tutorial: false, selectedCards: [], catanBuild: '', avTeam: [], hintIdx: 0
+};
+
+function toast(msg) {
+  const el = $('toast');
+  el.textContent = msg;
+  el.classList.remove('hidden');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => el.classList.add('hidden'), 3200);
+}
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+}
+function fmtTime(ts) {
+  const d = new Date(ts || Date.now());
+  return d.toTimeString().slice(0, 5);
+}
+function normTargetKey(t) {
+  const s = String(t || 'LOBBY');
+  if (s === 'LOBBY' || s === 'lobby') return 'LOBBY';
+  if (s.startsWith('ROOM:')) return 'ROOM:' + s.slice(5).toUpperCase();
+  if (/^[A-Za-z0-9_-]{2,16}$/.test(s)) return 'ROOM:' + s.toUpperCase();
+  return s;
+}
+function fmtSize(n) {
+  return n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
+}
+async function api(method, path, body) {
+  const opt = { method, headers: {} };
+  if (S.token) opt.headers['X-Token'] = S.token;
+  if (body !== undefined) {
+    opt.headers['Content-Type'] = 'application/json';
+    opt.body = JSON.stringify(body);
+  }
+  const r = await fetch(path, opt);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || ('请求失败 ' + r.status));
+  return data;
+}
+
+// ---------- 皮肤与主题（Gandi 风格多主题实时换装） ----------
+const SKIN_THEME = { default:'space', neon:'neon', sakura:'sakura', ocean:'ocean', gold:'gold' };
+function applySkin() {
+  const owned = S.user && S.user.skin;
+  const theme = localStorage.getItem('techmeow_theme') || SKIN_THEME[owned] || 'space';
+  document.body.dataset.theme = theme;
+  const sel = $('theme-select');
+  if (sel) sel.value = theme;
+}
+
+// ---------- 登录状态 ----------
+function showAuth() {
+  $('auth-screen').classList.remove('hidden');
+  $('app-screen').classList.add('hidden');
+  stopVoice();
+  if (S.sse) { S.sse.close(); S.sse = null; }
+}
+function showApp() {
+  $('auth-screen').classList.add('hidden');
+  $('app-screen').classList.remove('hidden');
+  $('user-chip').textContent = S.user.username + (S.user.role === 'admin' ? ' [管理员]' : '');
+  $('coin-count').textContent = S.user.coins;
+  $('btn-admin').classList.toggle('hidden', S.user.role !== 'admin');
+  applySkin();
+  connectSse();
+  showPicker();
+}
+function updateUser(u) {
+  S.user = u;
+  $('coin-count').textContent = u.coins;
+  if (window.FX) FX.bumpCoin();
+  applySkin();
+}
+function syncMe() { return api('GET', '/api/auth/me').then(d => { if (d && d.user) updateUser(d.user); }).catch(() => {}); }
+function showPicker() {
+  $('view-picker').classList.remove('hidden');
+  $('view-lobby').classList.add('hidden');
+  $('view-chat').classList.add('hidden');
+  S.chatPage = 'picker';
+  renderPicker();
+}
+function showLobby() {
+  $('view-picker').classList.add('hidden');
+  $('view-lobby').classList.remove('hidden');
+  $('view-chat').classList.add('hidden');
+  S.chatPage = 'lobby';
+  renderLobbyGames();
+  renderRooms();
+  renderChat();
+}
+function showChat() {
+  $('view-picker').classList.add('hidden');
+  $('view-lobby').classList.add('hidden');
+  $('view-chat').classList.remove('hidden');
+  S.chatPage = 'chat';
+  refreshConversations();
+  renderChatPage();
+}
+
+// ---------- SSE ----------
+function connectSse() {
+  if (S.sse) S.sse.close();
+  const sse = new EventSource('/api/events?token=' + encodeURIComponent(S.token));
+  S.sse = sse;
+  sse.addEventListener('hello', e => {
+    const d = JSON.parse(e.data);
+    S.games = d.games || []; S.products = d.products || []; S.settings = d.settings || {};
+    S.rooms = d.rooms || [];
+    S.chats.LOBBY = d.lobbyChat || [];
+    S.conversations = d.conversations || [];
+    S.selectedGame = S.selectedGame || (S.games.find(g => g.status === 'ready') || {}).id;
+    renderPicker(); renderLobbyGames(); renderRooms(); renderChat(); renderConversations(); renderChatPage(); applySkin();
+  });
+  sse.addEventListener('catalog', e => {
+    const d = JSON.parse(e.data);
+    S.games = d.games || S.games; S.products = d.products || S.products; S.settings = d.settings || S.settings;
+    renderPicker(); renderLobbyGames(); applySkin();
+    if (S.modal === 'shop' || S.modal === 'admin') renderModal();
+  });
+  sse.addEventListener('rooms', e => { S.rooms = JSON.parse(e.data); renderRooms(); refreshConversations(); });
+  sse.addEventListener('wallet', e => {
+    const d = JSON.parse(e.data);
+    if (S.user && d.username === S.user.username) syncMe();
+  });
+  sse.addEventListener('chat', e => {
+    const d = JSON.parse(e.data);
+    const key = normTargetKey(d.target || (d.roomId === 'LOBBY' ? 'LOBBY' : d.roomId ? 'ROOM:' + d.roomId : 'LOBBY'));
+    if (d.history) S.chats[key] = d.history;
+    else if (d.msg) {
+      if (!S.chats[key]) S.chats[key] = [];
+      const arr = S.chats[key];
+      const idx = d.msg.id ? arr.findIndex(m => m.id === d.msg.id) : -1;
+      if (idx >= 0) arr[idx] = d.msg; else arr.push(d.msg);
+      if (arr.length > 150) arr.splice(0, arr.length - 150);
+      if (S.view && key === 'ROOM:' + S.view.id) {
+        S.view.chat = arr.slice(-100);
+        renderStage(S.view);
+      }
+      if (d.msg.type === 'redpacket') syncMe();
+    }
+    renderChat(); renderChatPage();
+  });
+  sse.addEventListener('room', e => {
+    const d = JSON.parse(e.data);
+    if (d.roomId === S.currentRoom) {
+      S.view = d.view;
+      S.chats[d.roomId] = d.view.chat || [];
+      renderStage(d.view); renderChat();
+      if (d.view.status === 'finished') syncMe();
+    }
+  });
+  sse.addEventListener('voice', e => {
+    if (!S.voiceOn || S.voiceMuted) return;
+    const d = JSON.parse(e.data);
+    if (d.roomId === S.currentRoom) playVoicePcm(d.pcm);
+  });
+  sse.onerror = () => { /* EventSource 自动重连 */ };
+}
+
+// ---------- 选游页 ----------
+function renderPicker() {
+  const wrap = $('game-cards');
+  wrap.innerHTML = S.games.map((g, i) => `
+    <div class="game-card ${g.status === 'ready' ? 'ready' : ''}" data-game="${esc(g.id)}" style="animation-delay:${i*70}ms">
+      <div class="game-icon">${g.icon || '🎲'}</div>
+      <h3>${esc(g.name)}</h3>
+      <p>${esc(g.desc || '')}</p>
+      <div class="card-meta">
+        <span>${g.minPlayers}-${g.maxPlayers} 人 · 开房 -${S.settings.roomCost || 0} 🪙</span>
+        <span class="badge ${g.status === 'ready' ? 'ready' : 'coming'}">${g.status === 'ready' ? '可进入' : '待接入'}</span>
+      </div>
+      ${g.status === 'ready' ? `<div class="card-actions">
+        <button class="btn primary" data-play="${esc(g.id)}">开始对局</button>
+        <button class="btn ghost" data-tutorial="${esc(g.id)}">📖 教程模式</button>
+      </div>` : ''}
+    </div>`).join('');
+  wrap.querySelectorAll('[data-play]').forEach(el => {
+    el.onclick = e => { e.stopPropagation(); S.selectedGame = el.dataset.play; S.tutorial = false; openRoomByGame(S.selectedGame); };
+  });
+  wrap.querySelectorAll('[data-tutorial]').forEach(el => {
+    el.onclick = e => { e.stopPropagation(); S.selectedGame = el.dataset.tutorial; S.tutorial = true; openTutorialGame(S.selectedGame); };
+  });
+  wrap.querySelectorAll('.game-card.ready').forEach(el => {
+    el.onclick = () => { S.selectedGame = el.dataset.game; S.tutorial = false; openRoomByGame(S.selectedGame); };
+  });
+}
+function renderLobbyGames() {
+  $('lobby-games').innerHTML = S.games.map(g => `
+    <div class="list-item ${S.selectedGame === g.id ? 'active' : ''}" data-game="${esc(g.id)}">
+      <b>${g.icon || ''} ${esc(g.name)}</b>
+      <span class="muted"> · ${g.status === 'ready' ? '可建房' : '待接入'}（${g.minPlayers}-${g.maxPlayers}人）</span>
+    </div>`).join('');
+  $('lobby-games').querySelectorAll('.list-item').forEach(el => {
+    el.onclick = () => {
+      if (el.dataset.game && S.games.find(g => g.id === el.dataset.game && g.status === 'ready')) {
+        S.selectedGame = el.dataset.game;
+        renderLobbyGames();
+      }
+    };
+  });
+}
+function renderRooms() {
+  const sel = $('room-list');
+  if (!S.rooms.length) { sel.innerHTML = '<div class="muted" style="padding:8px">暂无房间，创建一个吧</div>'; return; }
+  sel.innerHTML = S.rooms.map(r => `
+    <div class="list-item ${S.currentRoom === r.id ? 'active' : ''}" data-room="${esc(r.id)}">
+      <b>${esc(r.name)}</b> · ${esc(r.gameName)}${r.tutorial ? ' <em>教程</em>' : ''}<br>
+      <span class="muted">${r.playerCount}/${r.maxPlayers} 人 · ${r.status === 'waiting' ? '等待中' : r.status === 'playing' ? '进行中' : '已结束'} · 房主 ${esc(r.host)}</span>
+      ${(S.user && (r.host === S.user.username || S.user.role === 'admin')) ? `<button class="mini-btn room-del" data-del="${esc(r.id)}" title="删除房间">🗑</button>` : ''}
+    </div>`).join('');
+  sel.querySelectorAll('.room-del').forEach(el => {
+    el.onclick = async e => {
+      e.stopPropagation();
+      try {
+        await api('POST', '/api/rooms/' + el.dataset.del + '/delete');
+        if (S.currentRoom === el.dataset.del) resetRoomView();
+        toast('房间已删除');
+      } catch (err) { toast(err.message); }
+    };
+  });
+  sel.querySelectorAll('.list-item').forEach(el => {
+    el.onclick = () => enterRoom(el.dataset.room);
+  });
+}
+
+// ---------- 房间与对局 ----------
+function resetRoomView() {
+  S.currentRoom = null; S.view = null; S.selectedCards = []; S.catanBuild = ''; S.avTeam = [];
+  $('tutorial-panel').classList.add('hidden');
+  if (window.GameUI) GameUI.render($('visual-stage'), null);
+  $('stage-title').textContent = '未进入房间';
+  $('stage-status').textContent = '大厅';
+  $('stage-body').textContent = '选一款桌游创建或加入房间，开始联机对局。';
+  $('stage-actions').innerHTML = '';
+  $('btn-start-game').disabled = true;
+  $('btn-add-bot').disabled = true;
+  $('btn-leave-room').disabled = true;
+  $('btn-delete-room').classList.add('hidden');
+  $('view-lobby').classList.remove('in-game');
+  $('chat-dock').classList.remove('collapsed');
+  $('btn-chat-toggle').textContent = '−';
+  const mid = $('view-lobby').querySelector('.col-mid');
+  if (mid) delete mid.dataset.game;
+  if (S.timerId) { clearInterval(S.timerId); S.timerId = null; }
+  $('turn-timer').classList.add('hidden');
+  stopVoice();
+  renderRooms();
+}
+async function openRoomByGame(gameId) {
+  try {
+    const v = await api('POST', '/api/rooms', { gameId });
+    onEnteredRoom(v);
+    toast('房间已创建，可邀请好友或添加服务端 AI');
+  } catch (e) { toast(e.message); }
+}
+async function openTutorialGame(gameId) {
+  try {
+    const v0 = await api('POST', '/api/rooms', { gameId, tutorial: true, name: '教程 · ' + (S.games.find(g => g.id === gameId) || {}).name });
+    const v = await api('POST', '/api/rooms/' + v0.id + '/tutorial');
+    onEnteredRoom(v);
+    toast('教程模式已开启：已自动补齐 AI，跟着右侧引导操作');
+  } catch (e) { toast(e.message); }
+}
+async function enterRoom(roomId) {
+  try {
+    const v = await api('POST', '/api/rooms/' + roomId + '/join', {});
+    onEnteredRoom(v);
+  } catch (e) { toast(e.message); }
+}
+function onEnteredRoom(v) {
+  S.currentRoom = v.id;
+  S.view = v;
+  S.selectedCards = []; S.catanBuild = ''; S.avTeam = []; S.hintIdx = 0;
+  S.tutorial = !!v.tutorial;
+  S.chats['ROOM:' + v.id] = v.chat || [];
+  updateChatTargets();
+  showLobby();
+  renderStage(v);
+  renderRooms();
+  startVoice(); // 自动开启实时语音，无需用户设置
+}
+function updateChatTargets() {
+  const sel = $('chat-target');
+  const opts = [{ id: 'LOBBY', label: '大厅公共频道' }];
+  if (S.currentRoom) opts.push({ id: 'ROOM:' + S.currentRoom, label: '房间 ' + S.currentRoom });
+  if (!opts.some(o => o.id === S.chatTarget)) S.chatTarget = S.currentRoom ? 'ROOM:' + S.currentRoom : 'LOBBY';
+  sel.innerHTML = opts.map(o => `<option value="${esc(o.id)}">${esc(o.label)}</option>`).join('');
+  sel.value = S.chatTarget;
+}
+async function sendAction(v, action) {
+  try {
+    const view = await api('POST', `/api/rooms/${v.id}/action`, action);
+    S.view = view;
+    renderStage(view);
+  } catch (e) { toast(e.message); }
+}
+function addActBtn(acts, label, onclick, primary, hint) {
+  const btn = document.createElement('button');
+  btn.className = 'btn' + (primary ? ' primary' : ' ghost') + (hint ? ' tut-hint' : '');
+  btn.textContent = label;
+  btn.onclick = onclick;
+  acts.appendChild(btn);
+  return btn;
+}
+function renderStage(v) {
+  if (!v) { if (window.GameUI) GameUI.render($('visual-stage'), null); else if (window.renderVisual) renderVisual($('visual-stage'), null); return; }
+  const meta = window.GameUI && GameUI.meta(v.gameId);
+  if (v.visual && v.visual.game === 'dou_dizhu') {
+    const ids = new Set((v.visual.myHand || []).map(c => c.id));
+    S.selectedCards = S.selectedCards.filter(id => ids.has(id));
+  }
+  if (window.GameUI) {
+    GameUI.state = { view:v, selectedCards:S.selectedCards, catanBuild:S.catanBuild, avTeam:S.avTeam };
+    GameUI.render($('visual-stage'), v);
+  } else if (window.renderVisual) renderVisual($('visual-stage'), v);
+
+  $('view-lobby').classList.toggle('in-game', v.status === 'playing');
+  const mid = $('view-lobby').querySelector('.col-mid');
+  if (mid) mid.dataset.game = v.gameId || '';
+  $('stage-title').textContent = `${v.name} · ${v.gameName} · 房间 ${v.id}${v.tutorial ? ' · 教程' : ''}`;
+  $('stage-status').textContent = v.tutorial ? '教程模式' : v.status === 'waiting' ? '等待中' : v.status === 'playing' ? '对局中' : '已结束';
+  const lines = (v.uiSpec && v.uiSpec.lines) ? v.uiSpec.lines : [];
+  $('stage-body').textContent = (v.uiSpec && v.uiSpec.title ? '【' + v.uiSpec.title + '】\n' : '') + lines.join('\n');
+
+  const acts = $('stage-actions');
+  acts.className = 'stage-actions act-' + (meta ? meta.skin : 'base');
+  acts.innerHTML = '';
+  const matcher = (v.tutorial && window.GameUI) ? GameUI.highlightMatcher(v) : null;
+  const btns = (v.uiSpec && v.uiSpec.buttons) || [];
+
+  // 阿瓦隆：自由点选队员提名
+  const ts = v.visual && v.visual.teamSelect;
+  if (ts && ts.selectable) {
+    const wrap = document.createElement('div');
+    wrap.className = 'av-team-pick';
+    ts.players.forEach(name => {
+      const chip = document.createElement('button');
+      chip.className = 'av-team-chip' + (S.avTeam.includes(name) ? ' sel' : '');
+      chip.textContent = name;
+      chip.onclick = () => {
+        if (S.avTeam.includes(name)) S.avTeam = S.avTeam.filter(x => x !== name);
+        else if (S.avTeam.length < ts.need) S.avTeam.push(name);
+        else { toast('队伍人数已满 ' + ts.need + ' 人'); return; }
+        renderStage(v);
+      };
+      wrap.appendChild(chip);
+    });
+    $('stage-body').appendChild(wrap);
+    addActBtn(acts, `📋 确认提名（${S.avTeam.length}/${ts.need}）`, () => {
+      if (S.avTeam.length !== ts.need) { toast('请选满 ' + ts.need + ' 人'); return; }
+      const team = S.avTeam.slice(); S.avTeam = [];
+      sendAction(v, { type:'propose', team });
+    }, true, matcher && matcher.test('提名'));
+  }
+
+  btns.forEach(b => {
+    // 阿瓦隆已有自由提名，隐藏固定方案
+    if (ts && ts.selectable && b.action.type === 'propose') return;
+    const hint = matcher && matcher.test(b.label);
+    const label = b.action.type === 'select' ? b.label + ' ↗' : b.label;
+    addActBtn(acts, label, () => {
+      if (b.action.type === 'select') { S.catanBuild = b.action.building; renderStage(v); return; }
+      sendAction(v, b.action);
+    }, true, hint);
+  });
+
+  // 斗地主：手牌点选自由出牌 + 提示
+  if (v.visual && v.visual.canSelect) {
+    const hints = v.visual.legalHints || [];
+    $('stage-actions').querySelectorAll('.btn').forEach(b => {
+      if (b.textContent.startsWith('single：') || b.textContent.startsWith('pair：')) b.classList.remove('primary');
+    });
+    addActBtn(acts, `🃏 出牌（已选 ${S.selectedCards.length} 张）`, () => {
+      if (!S.selectedCards.length) { toast('请先点击手牌选择要出的牌'); return; }
+      const ids = S.selectedCards.slice(); S.selectedCards = [];
+      sendAction(v, { type:'play', cards:ids });
+    }, true, false);
+    addActBtn(acts, '💡 提示', () => {
+      if (!hints.length) { toast('没有能压过上一手的牌，请点「不出」'); return; }
+      S.selectedCards = hints[S.hintIdx % hints.length].ids.slice();
+      S.hintIdx++;
+      toast('提示：' + hints[(S.hintIdx - 1) % hints.length].label);
+      renderStage(v);
+    }, false, matcher && matcher.test('：'));
+    if (S.selectedCards.length) addActBtn(acts, '清空', () => { S.selectedCards = []; renderStage(v); }, false, false);
+    $('visual-stage').querySelectorAll('[data-dd-card]').forEach(el => {
+      el.onclick = () => {
+        const id = Number(el.dataset.ddCard);
+        if (S.selectedCards.includes(id)) S.selectedCards = S.selectedCards.filter(x => x !== id);
+        else S.selectedCards.push(id);
+        renderStage(v);
+      };
+    });
+  }
+
+  // 卡坦岛 / 强盗：地图高亮目标点选
+  if (v.visual && v.visual.game === 'catan') {
+    if (S.catanBuild) addActBtn(acts, '✕ 取消选点', () => { S.catanBuild = ''; renderStage(v); }, false, false);
+    $('visual-stage').querySelectorAll('[data-catan]').forEach(el => {
+      el.onclick = () => {
+        const kind = el.dataset.catan, id = Number(el.dataset.id), phase = v.visual.phase;
+        if (phase === 'setup_settle' && kind === 'vertex') return sendAction(v, { type:'setup_settle', vertex:id });
+        if (phase === 'setup_road' && kind === 'edge') return sendAction(v, { type:'setup_road', edge:id });
+        if ((phase === 'robber_move' || phase === 'knight') && kind === 'tile') return sendAction(v, { type:'robber', tile:id });
+        if (phase === 'main' && S.catanBuild) {
+          const building = S.catanBuild; S.catanBuild = '';
+          return sendAction(v, { type:'build', building, [building === 'road' ? 'edge' : 'vertex']:id });
+        }
+      };
+    });
+  }
+
+  // 车票之旅：地图高亮线路直接点选占领
+  if (v.visual && v.visual.game === 'ticket_to_ride') {
+    $('visual-stage').querySelectorAll('[data-ttr-route]').forEach(el => {
+      el.onclick = () => sendAction(v, { type:'claim', routeId:Number(el.dataset.ttrRoute) });
+    });
+  }
+
+  // 回合倒计时（服务端权威，超时自动行动）
+  if (S.timerId) { clearInterval(S.timerId); S.timerId = null; }
+  const timerEl = $('turn-timer');
+  if (v.deadline && v.status === 'playing') {
+    timerEl.classList.remove('hidden');
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((v.deadline - Date.now()) / 1000));
+      timerEl.textContent = `⏱ ${left}s`;
+      timerEl.classList.toggle('urgent', left <= 10);
+      if (left <= 0) { clearInterval(S.timerId); S.timerId = null; }
+    };
+    tick();
+    S.timerId = setInterval(tick, 250);
+  } else timerEl.classList.add('hidden');
+
+  const isHost = v.host === S.user.username;
+  $('btn-start-game').disabled = !(isHost && v.status === 'waiting' && !v.tutorial);
+  $('btn-add-bot').disabled = !(isHost && v.status === 'waiting');
+  const canLeave = v.players.some(p => p.username === S.user.username);
+  $('btn-leave-room').disabled = !canLeave;
+  const penalty = (v.status === 'playing' && !v.tutorial) ? (Number(S.settings.leavePenalty) || 0) : 0;
+  $('btn-leave-room').textContent = penalty > 0 ? `🚪 中途退出（-${penalty} 小白币 · AI 接管）` : '🚪 离开房间';
+  $('btn-delete-room').classList.toggle('hidden', !(isHost || S.user.role === 'admin'));
+
+  // 教程侧栏
+  const panel = $('tutorial-panel');
+  if ((v.tutorial || S.tutorial) && window.GameUI && GameUI.meta(v.gameId)) {
+    panel.innerHTML = GameUI.tutorialHtml(v, S.tutorial);
+    panel.classList.remove('hidden');
+    $('tut-close').onclick = () => { S.tutorial = false; panel.classList.add('hidden'); };
+    $('tut-restart').onclick = async () => {
+      try { const view = await api('POST', `/api/rooms/${v.id}/tutorial/restart`); S.view = view; renderStage(view); toast('教程已重开'); }
+      catch (e) { toast(e.message); }
+    };
+    $('tut-exit').onclick = async () => {
+      try { await api('POST', `/api/rooms/${v.id}/leave`); } catch (_) {}
+      S.tutorial = false; resetRoomView(); showPicker();
+    };
+  } else panel.classList.add('hidden');
+}
+function renderMsgHtml(m) {
+  if (m.type === 'system') return `<div class="sys-msg">${esc(m.text)}</div>`;
+  const self = m.username === (S.user && S.user.username);
+  let body = '';
+  if (m.type === 'image' && m.file) {
+    body = `<a href="${esc(m.file.url)}" data-zoom="${esc(m.file.url)}" title="点击放大"><img class="chat-img" src="${esc(m.file.url)}" alt="${esc(m.file.name)}" loading="lazy"></a>
+      <div class="chat-file-name">${esc(m.file.name)} · ${fmtSize(m.file.size)}</div>`;
+  } else if (m.type === 'file' && m.file) {
+    body = `<a class="chat-file" href="${esc(m.file.url)}" download="${esc(m.file.name)}">📎 ${esc(m.file.name)}<small>${fmtSize(m.file.size)} · 点击下载</small></a>`;
+  } else if (m.type === 'redpacket' && m.packet) {
+    const p = m.packet;
+    const claimed = p.claimed || [];
+    const mine = claimed.find(c => c.username && S.user && c.username.toLowerCase() === S.user.username.toLowerCase());
+    const done = p.leftCount === 0 || p.expired;
+    body = `<div class="packet-card">
+      <div class="packet-emoji">🧧</div>
+      <div class="packet-info"><b>${esc(p.wish || '恭喜发财，大吉大利')}</b><small>${p.amount} 小白币 · ${p.count} 份 · ${done ? (p.expired ? '已过期' : '已领完') : `已领 ${claimed.length}/${p.count}`}</small></div>
+      ${mine ? `<span class="packet-mine">已领 +${mine.amount}</span>`
+             : (done ? '<span class="packet-done">已结束</span>' : `<button class="mini-btn packet-claim" data-claim="${esc(p.id)}">领取</button>`)}
+    </div>`;
+  } else body = esc(m.text || '');
+  return `<div class="bubble-row ${self ? 'self' : ''}">
+    <span class="bubble-meta">${esc(m.name || m.username || '')} · ${fmtTime(m.ts)}</span>
+    <div class="bubble ${m.type === 'redpacket' ? 'packet-bubble' : ''}" style="white-space:pre-wrap">${body}</div>
+  </div>`;
+}
+function renderMessages(box, key) {
+  if (!box) return;
+  const msgs = S.chats[key] || [];
+  box.innerHTML = msgs.map(renderMsgHtml).join('') ||
+    '<div class="muted" style="font-size:12px">还没有消息，发一条试试吧</div>';
+  box.scrollTop = box.scrollHeight;
+}
+function renderChat() {
+  updateChatTargets();
+  renderMessages($('chat-messages'), S.chatTarget);
+}
+function conversationLabel(id) {
+  const c = (S.conversations || []).find(x => x.id === id);
+  return c ? c.label : (id === 'LOBBY' ? '大厅公共频道' : id);
+}
+function renderConversations() {
+  const box = $('chat-conv-list');
+  if (!box) return;
+  const list = S.conversations || [];
+  box.innerHTML = list.map(c => `<div class="conv-item ${c.id === S.chatTarget ? 'active' : ''}" data-conv="${esc(c.id)}">
+    <span>${esc(c.label)}</span><small>${esc(c.type === 'lobby' ? '公开' : c.type === 'room' ? '房间' : '私聊')}</small>
+  </div>`).join('') || '<div class="muted" style="font-size:12px;padding:8px">暂无会话</div>';
+}
+function renderChatPage() {
+  const box = $('chat-page-messages');
+  if (!box) return;
+  renderMessages(box, S.chatTarget);
+  const title = $('chat-page-title');
+  if (title) title.textContent = conversationLabel(S.chatTarget);
+  renderConversations();
+}
+async function refreshConversations() {
+  try { S.conversations = await api('GET', '/api/chat/conversations'); }
+  catch (_) { S.conversations = [{ id: 'LOBBY', label: '大厅公共频道', type: 'lobby' }]; }
+  renderConversations(); renderChatPage();
+}
+async function selectConversation(id) {
+  const key = normTargetKey(id);
+  S.chatTarget = key;
+  updateChatTargets();
+  try {
+    const h = await api('GET', '/api/chat/history?target=' + encodeURIComponent(key));
+    S.chats[key] = h.messages || [];
+  } catch (_) { S.chats[key] = S.chats[key] || []; }
+  renderChat(); renderChatPage();
+}
+async function uploadChatFile(kind, input) {
+  const file = input.files && input.files[0];
+  input.value = '';
+  if (!file) return;
+  const max = kind === 'image' ? 3 * 1024 * 1024 : 5 * 1024 * 1024;
+  if (file.size > max) return toast(`${kind === 'image' ? '图片' : '文件'}不能超过 ${max / 1048576} MB`);
+  try {
+    const base64 = await new Promise((resolve, reject) => {
+      const rd = new FileReader();
+      rd.onload = () => resolve(String(rd.result).split(',')[1] || '');
+      rd.onerror = reject;
+      rd.readAsDataURL(file);
+    });
+    await api('POST', '/api/chat/upload', {
+      target: S.chatTarget, kind, name: file.name, mime: file.type || '', base64
+    });
+  } catch (e) { toast(e.message); }
+}
+async function claimPacket(id) {
+  try {
+    const r = await api('POST', '/api/chat/redpacket/claim', { packetId: id });
+    toast(`🧧 领到 ${r.mine} 小白币`);
+    if (r.user) updateUser(r.user);
+  } catch (e) { toast(e.message); }
+}
+
+// ---------- 实时语音（自动连接、自动采集播放） ----------
+function setVoiceIndicator(text, on) {
+  const el = $('voice-indicator');
+  el.textContent = text;
+  el.classList.toggle('on', !!on);
+  $('voice-wave').classList.toggle('on', !!on);
+}
+function pcmToBase64(float32) {
+  const len = float32.length;
+  const bytes = new Uint8Array(len * 2);
+  const view = new DataView(bytes.buffer);
+  for (let i = 0; i < len; ++i) {
+    const v = Math.max(-1, Math.min(1, float32[i]));
+    view.setInt16(i * 2, v < 0 ? v * 0x8000 : v * 0x7fff, true);
+  }
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 4096) {
+    s += String.fromCharCode.apply(null, bytes.subarray(i, i + 4096));
+  }
+  return btoa(s);
+}
+function base64ToPcm(b64) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; ++i) bytes[i] = bin.charCodeAt(i);
+  const view = new DataView(bytes.buffer);
+  const out = new Float32Array(bytes.length / 2);
+  for (let i = 0; i < out.length; ++i) out[i] = view.getInt16(i * 2, true) / 32768;
+  return out;
+}
+async function startVoice() {
+  if (!S.currentRoom) return;
+  if (S.voiceOn) return;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    const audio = new AC({ sampleRate: 16000 });
+    await audio.resume();
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, sampleRate: 16000, echoCancellation: true, noiseSuppression: true }
+    });
+    const src = audio.createMediaStreamSource(stream);
+    const node = audio.createScriptProcessor(4096, 1, 1);
+    node.onaudioprocess = ev => {
+      if (S.voiceMuted || !S.currentRoom || !S.voiceOn) return;
+      const pcm = pcmToBase64(ev.inputBuffer.getChannelData(0));
+      api('POST', '/api/voice/frame', { roomId: S.currentRoom, pcm }).catch(() => {});
+    };
+    src.connect(node);
+    node.connect(audio.createGain()); // 保持处理器运行，不回放自己的声音
+    S.audio = audio; S.micStream = stream; S.node = node;
+    S.voiceOn = true;
+    setVoiceIndicator('● 语音已自动开启', true);
+  } catch (e) {
+    setVoiceIndicator('● 语音需麦克风权限', false);
+    toast('自动语音未开启：请允许浏览器使用麦克风（' + (e.message || '') + '）');
+  }
+}
+function stopVoice() {
+  try { if (S.node) S.node.disconnect(); } catch (_) {}
+  try { if (S.micStream) S.micStream.getTracks().forEach(t => t.stop()); } catch (_) {}
+  try { if (S.audio) S.audio.close(); } catch (_) {}
+  S.node = null; S.micStream = null; S.audio = null; S.voiceOn = false;
+  setVoiceIndicator('● 语音待开启', false);
+}
+function playVoicePcm(pcm) {
+  try {
+    const audio = S.audio;
+    if (!audio) return;
+    const data = base64ToPcm(pcm);
+    const buf = audio.createBuffer(1, data.length, 16000);
+    buf.copyToChannel(data, 0);
+    const src = audio.createBufferSource();
+    src.buffer = buf;
+    src.connect(audio.destination);
+    src.start();
+  } catch (_) {}
+}
+
+// ---------- 弹窗 ----------
+function openModal(kind, title) {
+  S.modal = kind;
+  $('modal-title').textContent = title;
+  $('modal-mask').classList.remove('hidden');
+  renderModal();
+}
+function closeModal() {
+  S.modal = '';
+  $('modal-mask').classList.add('hidden');
+}
+function renderModal() {
+  if (S.modal === 'shop') renderShop();
+  else if (S.modal === 'codes') renderCodes();
+  else if (S.modal === 'account') renderAccount();
+  else if (S.modal === 'admin') renderAdmin();
+}
+
+function renderShop() {
+  $('modal-body').innerHTML = `
+    <div class="row"><span>🪙 当前小白币：<b>${S.user.coins}</b></span><span class="muted">购买皮肤后立即自动换装，可在账户设置中切换已拥有皮肤</span></div>
+    <div class="grid2">${S.products.filter(p => p.enabled).map(p => {
+      const owned = S.user.ownedSkins.includes(p.id);
+      return `<div class="card">
+        <h4>${esc(p.name)}</h4><p>${esc(p.desc || '')}</p>
+        <div class="row"><span class="badge ${owned ? 'ready' : 'coming'}">${owned ? (S.user.skin === p.id ? '使用中' : '已拥有') : '🪙 ' + p.price}</span>
+        ${owned ? `<button class="btn" data-shop-use="${esc(p.id)}">切换使用</button>`
+                : `<button class="btn primary" data-shop-buy="${esc(p.id)}">购买</button>`}</div>
+      </div>`;
+    }).join('')}</div>`;
+  $('modal-body').querySelectorAll('[data-shop-buy]').forEach(b => b.onclick = async () => {
+    try { localStorage.removeItem('techmeow_theme'); updateUser((await api('POST', '/api/shop/buy', { productId: b.dataset.shopBuy })).user); toast('购买成功，已换装'); renderShop(); }
+    catch (e) { toast(e.message); }
+  });
+  $('modal-body').querySelectorAll('[data-shop-use]').forEach(b => b.onclick = async () => {
+    try { localStorage.removeItem('techmeow_theme'); updateUser((await api('POST', '/api/account/settings', { skin: b.dataset.shopUse })).user); toast('已切换皮肤'); renderShop(); }
+    catch (e) { toast(e.message); }
+  });
+}
+
+function renderCodes() {
+  const tab = S.codesTab;
+  let html = `<div class="tabs" style="max-width:320px">
+    <button class="tab ${tab === 'inward' ? 'active' : ''}" data-codes-tab="inward">向内兑换码（生成）</button>
+    <button class="tab ${tab === 'redeem' ? 'active' : ''}" data-codes-tab="redeem">兑换码使用</button>
+  </div>`;
+  if (tab === 'inward') {
+    html += `<p class="muted" style="font-size:12px">用你自己的小白币或已拥有皮肤生成一次性兑换码发给别人；对方兑换后立即到账，生成者已被扣款，不能自兑。</p>
+      <div class="row">
+        <select id="in-type"><option value="coins">小白币</option><option value="skin">皮肤</option></select>
+        <input id="in-value" placeholder="小白币数额 或 皮肤ID" value="50">
+        <input id="in-count" type="number" min="1" max="10" value="1" style="max-width:80px" title="生成数量">
+        <button class="btn primary" id="in-gen">生成兑换码</button>
+      </div>
+      <div class="section-title">我生成的向内兑换码</div>
+      <div id="in-list" class="grid2"></div>`;
+  } else {
+    html += `<div class="row"><input id="redeem-input" placeholder="输入向外或向内兑换码，如 TM-OUT-XXXX-XX"><button class="btn primary" id="redeem-go">立即兑换</button></div>
+      <div class="section-title">当前可领取的管理员向外兑换码</div><div id="out-list" class="grid2"></div>`;
+  }
+  $('modal-body').innerHTML = html;
+  $('modal-body').querySelectorAll('[data-codes-tab]').forEach(b => b.onclick = () => { S.codesTab = b.dataset.codesTab; renderCodes(); });
+  if (tab === 'inward') {
+    $('in-type').onchange = () => {
+      $('in-value').value = $('in-type').value === 'skin' ? (S.user.ownedSkins.find(s => s !== 'default') || 'neon') : '50';
+    };
+    $('in-gen').onclick = async () => {
+      try {
+        const r = await api('POST', '/api/codes/create-inward', {
+          rewardType: $('in-type').value, value: $('in-value').value, amount: Number($('in-count').value) || 1
+        });
+        updateUser(r.user);
+        toast('生成成功：' + r.codes.join('，'));
+        renderCodes();
+      } catch (e) { toast(e.message); }
+    };
+    api('GET', '/api/codes').then(d => {
+      $('in-list').innerHTML = d.myCodes.length ? d.myCodes.map(c => `
+        <div class="card"><div class="code-box">${esc(c.code)}</div>
+        <p style="margin-top:6px">${c.rewardType === 'coins' ? c.rewardValue + ' 小白币' : '皮肤 ' + esc(c.rewardValue)} · ${c.redeemedBy ? '已被 ' + esc(c.redeemedBy) + ' 兑换' : '未使用'}</p></div>`).join('')
+        : '<div class="muted">还没有生成过兑换码</div>';
+    }).catch(e => toast(e.message));
+  } else {
+    $('redeem-go').onclick = async () => {
+      try {
+        const r = await api('POST', '/api/codes/redeem', { code: $('redeem-input').value });
+        updateUser(r.user);
+        toast('兑换成功！获得 ' + (r.rewardType === 'coins' ? r.rewardValue + ' 小白币' : '皮肤 ' + r.rewardValue));
+        renderCodes();
+      } catch (e) { toast(e.message); }
+    };
+    api('GET', '/api/codes').then(d => {
+      $('out-list').innerHTML = d.outwardCodes.length ? d.outwardCodes.map(c => `
+        <div class="card"><div class="code-box">${esc(c.code)}</div>
+        <p style="margin-top:6px">${c.rewardType === 'coins' ? c.rewardValue + ' 小白币' : '皮肤 ' + esc(c.rewardValue)} · 剩余 ${Math.max(0, c.maxUses - c.used)}/${c.maxUses} 次</p></div>`).join('')
+        : '<div class="muted">管理员暂未发布向外兑换码</div>';
+    }).catch(e => toast(e.message));
+  }
+}
+
+function renderAccount() {
+  const u = S.user;
+  $('modal-body').innerHTML = `
+    <div class="grid2">
+      <div class="card">
+        <h4>账户信息</h4>
+        <p>用户名：<b>${esc(u.username)}</b>（唯一标识，不绑定手机/邮箱/第三方）<br>
+        注册时间：${new Date(u.createdAt).toLocaleDateString()}<br>
+        对局：${u.games || 0} 场 · 胜场：${u.wins || 0}<br>
+        小白币：<b>${u.coins}</b></p>
+        <p class="muted">开房 -${S.settings.roomCost || 0} · 胜利 +${S.settings.gameReward || 0} · 参与 +${S.settings.participateReward || 0} · 中途退出 -${S.settings.leavePenalty || 0} · 教程房免费</p>
+        <div class="row"><button class="btn" id="acc-signin">每日签到 +${S.settings.dailyBonus || 0}</button></div>
+        ${(u.coinsLog || []).length ? `<details class="tut-rules" style="margin-top:8px"><summary>小白币明细</summary>${(u.coinsLog || []).slice(0, 8).map(x =>
+          `<div class="muted" style="font-size:11px">${x.delta >= 0 ? '+' : ''}${x.delta} · ${esc(x.reason)}</div>`).join('')}</details>` : ''}
+      </div>
+      <div class="card">
+        <h4>外观设置</h4>
+        <div class="row"><select id="acc-skin">${S.products.filter(p => u.ownedSkins.includes(p.id) && p.enabled).map(p => `<option value="${esc(p.id)}" ${u.skin === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
+        <button class="btn primary" id="acc-skin-save">应用皮肤</button></div>
+        <p class="muted">更多皮肤可在皮肤商城用小白币购买</p>
+      </div>
+    </div>
+    <div class="section-title">修改密码</div>
+    <div class="row"><input id="acc-newpw" type="password" placeholder="新密码（至少 4 位）"><button class="btn primary" id="acc-pw-save">保存密码</button></div>`;
+  $('acc-signin').onclick = async () => {
+    try { const r = await api('POST', '/api/account/signin'); updateUser(r.user); toast('签到成功，+' + r.bonus + ' 小白币'); renderAccount(); }
+    catch (e) { toast(e.message); }
+  };
+  $('acc-skin-save').onclick = async () => {
+    try { updateUser((await api('POST', '/api/account/settings', { skin: $('acc-skin').value })).user); toast('已切换皮肤'); }
+    catch (e) { toast(e.message); }
+  };
+  $('acc-pw-save').onclick = async () => {
+    try { await api('POST', '/api/account/settings', { newPassword: $('acc-newpw').value }); $('acc-newpw').value = ''; toast('密码已修改'); }
+    catch (e) { toast(e.message); }
+  };
+}
+
+function renderAdmin() {
+  const tab = S.adminTab;
+  let html = `<div class="tabs" style="max-width:520px">
+    ${[['users','用户与小白币'],['products','皮肤与价格'],['codes','向外兑换码'],['settings','经济参数']].map(([k, label]) =>
+      `<button class="tab ${tab === k ? 'active' : ''}" data-admin-tab="${k}">${label}</button>`).join('')}
+  </div><div id="admin-pane"></div>`;
+  $('modal-body').innerHTML = html;
+  $('modal-body').querySelectorAll('[data-admin-tab]').forEach(b => b.onclick = () => { S.adminTab = b.dataset.adminTab; renderAdmin(); });
+  api('GET', '/api/admin/overview').then(d => {
+    const pane = $('admin-pane');
+    if (!pane) return;
+    if (tab === 'users') {
+      pane.innerHTML = `<div class="section-title">用户列表（共 ${d.users.length} 人）</div>
+        <table class="table"><tr><th>用户名</th><th>角色</th><th>小白币</th><th>对局</th><th>状态</th><th>操作</th></tr>
+        ${d.users.map(u => `<tr data-user="${esc(u.username)}">
+          <td>${esc(u.username)}</td><td>${u.role === 'admin' ? '管理员' : '玩家'}</td>
+          <td><input class="u-coins" type="number" min="0" value="${u.coins}" style="width:90px;padding:4px 6px"></td>
+          <td>${u.games || 0}</td><td>${u.banned ? '已禁用' : '正常'}</td>
+          <td><button class="mini-btn u-save" data-u="${esc(u.username)}">保存币数</button>
+              ${u.username !== '40kjm' ? `<button class="mini-btn u-ban" data-u="${esc(u.username)}" data-ban="${u.banned ? 0 : 1}">${u.banned ? '解禁' : '禁用'}</button>` : ''}</td>
+        </tr>`).join('')}</table>
+        <div class="section-title">修改管理员密码</div>
+        <div class="row"><input id="admin-newpw" type="password" placeholder="新管理员密码"><button class="btn primary" id="admin-pw-save">保存</button></div>`;
+      pane.querySelectorAll('.u-save').forEach(b => b.onclick = async () => {
+        const row = b.closest('tr');
+        try { await api('POST', '/api/admin/users', { username: row.dataset.user, coins: Number(row.querySelector('.u-coins').value) }); toast('已调整小白币'); renderAdmin(); }
+        catch (e) { toast(e.message); }
+      });
+      pane.querySelectorAll('.u-ban').forEach(b => b.onclick = async () => {
+        try { await api('POST', '/api/admin/users', { username: b.dataset.u, banned: Number(b.dataset.ban) === 1 }); toast('已更新账号状态'); renderAdmin(); }
+        catch (e) { toast(e.message); }
+      });
+      $('admin-pw-save').onclick = async () => {
+        try { await api('POST', '/api/admin/password', { newPassword: $('admin-newpw').value }); toast('管理员密码已修改'); $('admin-newpw').value = ''; }
+        catch (e) { toast(e.message); }
+      };
+    } else if (tab === 'products') {
+      pane.innerHTML = `<div class="section-title">皮肤商品价格（直接改价，实时生效）</div>
+        ${d.products.map(p => `<div class="row card" data-prod="${esc(p.id)}">
+          <b style="min-width:120px">${esc(p.name)}</b>
+          <span class="muted">${esc(p.id)}</span>
+          <input class="p-price" type="number" min="0" value="${p.price}" style="max-width:100px">
+          <button class="btn primary p-save">保存价格</button>
+          <button class="mini-btn p-toggle">${p.enabled ? '下架' : '上架'}</button>
+        </div>`).join('')}
+        <div class="section-title">新增皮肤商品</div>
+        <div class="row">
+          <input id="np-id" placeholder="ID 如 cyber_cat"><input id="np-name" placeholder="名称"><input id="np-price" type="number" placeholder="价格" value="200"><input id="np-desc" placeholder="简介">
+          <button class="btn primary" id="np-create">创建商品</button>
+        </div>`;
+      pane.querySelectorAll('.p-save').forEach(b => b.onclick = async () => {
+        const card = b.closest('.card');
+        try { await api('POST', '/api/admin/products', { action: 'update', id: card.dataset.prod, price: Number(card.querySelector('.p-price').value) }); toast('价格已更新'); renderAdmin(); }
+        catch (e) { toast(e.message); }
+      });
+      pane.querySelectorAll('.p-toggle').forEach(b => b.onclick = async () => {
+        const card = b.closest('.card');
+        const prod = d.products.find(x => x.id === card.dataset.prod);
+        try { await api('POST', '/api/admin/products', { action: 'update', id: card.dataset.prod, enabled: !prod.enabled }); toast('已更新上下架'); renderAdmin(); }
+        catch (e) { toast(e.message); }
+      });
+      $('np-create').onclick = async () => {
+        try { await api('POST', '/api/admin/products', { action: 'create', id: $('np-id').value, name: $('np-name').value, price: Number($('np-price').value), desc: $('np-desc').value }); toast('商品已创建'); renderAdmin(); }
+        catch (e) { toast(e.message); }
+      };
+    } else if (tab === 'codes') {
+      pane.innerHTML = `<div class="section-title">生成向外兑换码（发给玩家，管理员发行）</div>
+        <div class="row">
+          <select id="oc-type"><option value="coins">小白币</option><option value="skin">皮肤</option></select>
+          <input id="oc-value" placeholder="币数或皮肤ID" value="100" style="max-width:150px">
+          <input id="oc-count" type="number" min="1" max="50" value="1" style="max-width:80px" title="生成几个码">
+          <input id="oc-uses" type="number" min="1" max="1000" value="1" style="max-width:90px" title="每码可领次数">
+          <input id="oc-days" type="number" min="0" max="365" value="7" style="max-width:80px" title="有效天数，0=不限">
+          <button class="btn primary" id="oc-gen">生成兑换码</button>
+        </div>
+        <div id="oc-result"></div>
+        <div class="section-title">已发行向外兑换码</div>
+        <table class="table"><tr><th>兑换码</th><th>奖励</th><th>进度</th><th>状态</th><th>操作</th></tr>
+        ${d.outwardCodes.map(c => `<tr><td class="code-box" style="padding:3px 6px">${esc(c.code)}</td>
+          <td>${c.rewardType === 'coins' ? c.rewardValue + ' 小白币' : '皮肤 ' + esc(c.rewardValue)}</td>
+          <td>${c.used}/${c.maxUses}</td><td>${c.enabled ? '启用' : '停用'}</td>
+          <td><button class="mini-btn oc-toggle" data-code="${esc(c.code)}">${c.enabled ? '停用' : '启用'}</button></td></tr>`).join('')}</table>
+        <div class="section-title">玩家向内兑换码（消耗自己资产生成）</div>
+        <table class="table"><tr><th>兑换码</th><th>生成者</th><th>奖励</th><th>状态</th></tr>
+        ${d.inwardCodes.map(c => `<tr><td>${esc(c.code)}</td><td>${esc(c.creator)}</td>
+          <td>${c.rewardType === 'coins' ? c.rewardValue + ' 小白币' : '皮肤 ' + esc(c.rewardValue)}</td>
+          <td>${c.redeemedBy ? '已由 ' + esc(c.redeemedBy) + ' 兑换' : '未使用'}</td></tr>`).join('')}</table>`;
+      $('oc-type').onchange = () => {
+        $('oc-value').value = $('oc-type').value === 'skin' ? 'neon' : '100';
+      };
+      $('oc-gen').onclick = async () => {
+        try {
+          const r = await api('POST', '/api/admin/codes/outward', {
+            rewardType: $('oc-type').value, rewardValue: $('oc-value').value,
+            count: Number($('oc-count').value) || 1, maxUses: Number($('oc-uses').value) || 1,
+            days: Number($('oc-days').value) || 0
+          });
+          $('oc-result').innerHTML = `<div class="card" style="margin-top:10px"><b>新兑换码：</b>${r.codes.map(c => `<div class="code-box" style="margin-top:4px">${esc(c)}</div>`).join('')}</div>`;
+          toast('兑换码已生成'); renderAdmin();
+        } catch (e) { toast(e.message); }
+      };
+      pane.querySelectorAll('.oc-toggle').forEach(b => b.onclick = async () => {
+        try { await api('POST', '/api/admin/codes/toggle', { code: b.dataset.code }); toast('已更新状态'); renderAdmin(); }
+        catch (e) { toast(e.message); }
+      });
+    } else if (tab === 'settings') {
+      pane.innerHTML = `<div class="section-title">经济参数设置（保存后对所有用户生效）</div>
+        <div class="grid3">
+          <div class="card"><h4>注册赠送小白币</h4><input id="s-signup" type="number" value="${d.settings.signupBonus}"></div>
+          <div class="card"><h4>每日签到奖励</h4><input id="s-daily" type="number" value="${d.settings.dailyBonus}"></div>
+          <div class="card"><h4>对局胜利奖励</h4><input id="s-game" type="number" value="${d.settings.gameReward}"></div>
+          <div class="card"><h4>开房花费</h4><input id="s-room" type="number" value="${d.settings.roomCost || 0}"></div>
+          <div class="card"><h4>参与奖励</h4><input id="s-join" type="number" value="${d.settings.participateReward || 0}"></div>
+          <div class="card"><h4>局内退出扣币</h4><input id="s-leave" type="number" value="${d.settings.leavePenalty || 0}"></div>
+          <div class="card"><h4>回合限时（秒，0=不限）</h4><input id="s-timeout" type="number" value="${d.settings.turnTimeout || 0}"></div>
+        </div>
+        <div class="row" style="margin-top:12px"><button class="btn primary" id="s-save">保存参数</button></div>`;
+      $('s-save').onclick = async () => {
+        try { await api('POST', '/api/admin/settings', {
+          signupBonus: Number($('s-signup').value), dailyBonus: Number($('s-daily').value),
+          gameReward: Number($('s-game').value), roomCost: Number($('s-room').value),
+          participateReward: Number($('s-join').value), leavePenalty: Number($('s-leave').value),
+          turnTimeout: Number($('s-timeout').value)
+        }); toast('参数已保存'); }
+        catch (e) { toast(e.message); }
+      };
+    }
+  }).catch(e => toast(e.message));
+}
+
+// ---------- 事件绑定 ----------
+document.querySelectorAll('[data-auth-tab]').forEach(t => t.onclick = () => {
+  S.authMode = t.dataset.authTab;
+  document.querySelectorAll('[data-auth-tab]').forEach(x => x.classList.toggle('active', x === t));
+  $('auth-submit').textContent = S.authMode === 'login' ? '登录' : '注册并领取小白币';
+  $('auth-msg').textContent = '';
+});
+$('auth-form').onsubmit = async e => {
+  e.preventDefault();
+  const username = $('auth-username').value.trim();
+  const password = $('auth-password').value;
+  try {
+    const r = await api('POST', S.authMode === 'login' ? '/api/auth/login' : '/api/auth/register', { username, password });
+    S.token = r.token;
+    localStorage.setItem('techmeow_token', S.token);
+    updateUser(r.user);
+    $('auth-msg').textContent = '';
+    showApp();
+    toast(S.authMode === 'login' ? '欢迎回来，' + r.user.username : '注册成功，赠送 ' + r.user.coins + ' 小白币');
+  } catch (err) { $('auth-msg').textContent = err.message; }
+};
+$('btn-logout').onclick = () => {
+  localStorage.removeItem('techmeow_token');
+  S.token = ''; S.user = null; S.currentRoom = null; S.view = null;
+  showAuth();
+};
+$('btn-picker').onclick = showPicker;
+$('btn-enter-lobby').onclick = showLobby;
+$('btn-shop').onclick = () => openModal('shop', '皮肤商城');
+$('btn-codes').onclick = () => openModal('codes', '兑换码中心');
+$('btn-account').onclick = () => openModal('account', '账户设置');
+$('btn-admin').onclick = () => openModal('admin', '管理员控制台');
+$('modal-close').onclick = closeModal;
+$('modal-mask').onclick = e => { if (e.target === $('modal-mask')) closeModal(); };
+$('btn-signin').onclick = async () => {
+  try { const r = await api('POST', '/api/account/signin'); updateUser(r.user); toast('签到成功，+' + r.bonus + ' 小白币'); }
+  catch (e) { toast(e.message); }
+};
+$('btn-refresh-rooms').onclick = () => api('GET', '/api/rooms').then(d => { S.rooms = d; renderRooms(); }).catch(e => toast(e.message));
+$('btn-create-room').onclick = () => {
+  const g = S.games.find(x => x.id === S.selectedGame && x.status === 'ready');
+  if (!g) return toast('请先选择一个已接入的桌游');
+  openRoomByGame(g.id);
+};
+$('btn-start-game').onclick = () => api('POST', '/api/rooms/' + S.currentRoom + '/start').then(v => { S.view = v; renderStage(v); toast('对局已开始'); }).catch(e => toast(e.message));
+$('btn-add-bot').onclick = () => api('POST', '/api/rooms/' + S.currentRoom + '/bots').then(v => { S.view = v; renderStage(v); toast('已添加服务端 AI'); }).catch(e => toast(e.message));
+$('btn-leave-room').onclick = () => {
+  const v = S.view;
+  const inGame = v && v.status === 'playing' && !v.tutorial;
+  const fee = inGame ? (Number(S.settings.leavePenalty) || 0) : 0;
+  const msg = fee > 0
+    ? `中途退出将扣除 ${fee} 小白币，座位由服务端 AI 接管。确定退出吗？`
+    : '确定离开这个房间吗？';
+  if (!confirm(msg)) return;
+  const leftId = S.currentRoom;
+  api('POST', '/api/rooms/' + leftId + '/leave').then(res => {
+    syncMe();
+    delete S.chats['ROOM:' + leftId];
+    S.chatTarget = 'LOBBY'; updateChatTargets();
+    resetRoomView(); renderChat(); refreshConversations();
+    toast(res && res.penalty ? `已退出，扣除 ${res.penalty} 小白币，AI 已接管` : '已离开房间');
+  }).catch(e => toast(e.message));
+};
+$('btn-delete-room').onclick = () => {
+  if (!S.currentRoom) return;
+  api('POST', '/api/rooms/' + S.currentRoom + '/delete').then(() => {
+    resetRoomView(); toast('房间已删除');
+  }).catch(e => toast(e.message));
+};
+$('btn-chat').onclick = showChat;
+$('chat-target').onchange = e => { S.chatTarget = normTargetKey(e.target.value); renderChat(); };
+$('btn-chat-toggle').onclick = () => {
+  const dock = $('chat-dock');
+  const collapsed = dock.classList.toggle('collapsed');
+  $('btn-chat-toggle').textContent = collapsed ? '＋' : '−';
+};
+async function sendChatText(inputId) {
+  const el = $(inputId);
+  const text = el.value.trim();
+  if (!text) return;
+  try { await api('POST', '/api/chat/send', { target: S.chatTarget, text }); el.value = ''; }
+  catch (e) { toast(e.message); }
+}
+$('btn-chat-send').onclick = () => sendChatText('chat-input');
+$('chat-input').onkeydown = e => { if (e.key === 'Enter') sendChatText('chat-input'); };
+$('btn-chat-page-send').onclick = () => sendChatText('chat-page-input');
+$('chat-page-input').onkeydown = e => { if (e.key === 'Enter') sendChatText('chat-page-input'); };
+$('btn-refresh-conv').onclick = refreshConversations;
+$('chat-conv-list').onclick = e => {
+  const item = e.target.closest('[data-conv]');
+  if (item) selectConversation(item.dataset.conv);
+};
+$('btn-dm-start').onclick = () => {
+  const name = $('dm-user').value.trim();
+  if (!name) return toast('请输入对方用户名');
+  if (!S.user || name.toLowerCase() === S.user.username.toLowerCase()) return toast('不能和自己私聊');
+  const target = 'DM:' + [S.user.username, name].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase())).join('|');
+  $('dm-user').value = '';
+  if (!S.conversations.some(c => c.id === target)) S.conversations.push({ id: target, label: '💬 ' + name, type: 'dm' });
+  selectConversation(target);
+};
+$('btn-send-redpacket').onclick = () => $('packet-form').classList.toggle('hidden');
+$('btn-packet-cancel').onclick = () => $('packet-form').classList.add('hidden');
+$('btn-packet-send').onclick = async () => {
+  try {
+    const r = await api('POST', '/api/chat/redpacket', {
+      target: S.chatTarget, amount: Number($('packet-amount').value),
+      count: Number($('packet-count').value), wish: $('packet-wish').value || '恭喜发财，大吉大利'
+    });
+    $('packet-form').classList.add('hidden'); $('packet-wish').value = '';
+    if (r.user) updateUser(r.user);
+    toast('🧧 红包已发出');
+  } catch (e) { toast(e.message); }
+};
+$('btn-send-image').onclick = () => $('file-image-input').click();
+$('file-image-input').onchange = e => uploadChatFile('image', e.target);
+$('btn-send-file').onclick = () => $('file-any-input').click();
+$('file-any-input').onchange = e => uploadChatFile('file', e.target);
+$('img-preview').onclick = () => $('img-preview').classList.add('hidden');
+document.addEventListener('click', e => {
+  const claim = e.target.closest('[data-claim]');
+  if (claim) { e.preventDefault(); claimPacket(claim.dataset.claim); return; }
+  const zoom = e.target.closest('[data-zoom]');
+  if (zoom) {
+    e.preventDefault();
+    const prev = $('img-preview');
+    prev.querySelector('img').src = zoom.dataset.zoom;
+    prev.classList.remove('hidden');
+  }
+});
+$('theme-select').onchange = e => {
+  localStorage.setItem('techmeow_theme', e.target.value);
+  applySkin();
+};
+$('btn-mute').onclick = () => {
+  S.voiceMuted = !S.voiceMuted;
+  $('btn-mute').textContent = S.voiceMuted ? '取消静音' : '静音';
+  if (S.voiceOn) setVoiceIndicator(S.voiceMuted ? '● 语音已静音' : '● 语音已自动开启', !S.voiceMuted);
+};
+
+// 关闭网页/软件时自动退房（sendBeacon + 服务端 SSE 断连兜底）
+function leaveOnClose(isPageHide) {
+  if (!S.currentRoom || !S.token) return;
+  const roomId = S.currentRoom;
+  const url = '/api/rooms/' + encodeURIComponent(roomId) + '/leave?token=' + encodeURIComponent(S.token);
+  try {
+    if (isPageHide) sessionStorage.setItem('techmeow_rejoin_room', roomId);
+    const blob = new Blob(['{}'], { type: 'application/json' });
+    if (!navigator.sendBeacon || !navigator.sendBeacon(url, blob)) {
+      fetch(url, { method: 'POST', body: '{}', keepalive: true, headers: { 'Content-Type': 'application/json' } }).catch(() => {});
+    }
+  } catch (_) {}
+  S.currentRoom = null;
+}
+window.addEventListener('pagehide', () => leaveOnClose(true));
+window.addEventListener('beforeunload', () => leaveOnClose(false));
+
+// 启动：已登录则自动恢复会话并自动连接后端（无需用户设置联机）
+(async () => {
+  if (!S.token) return showAuth();
+  try {
+    const r = await api('GET', '/api/auth/me');
+    updateUser(r.user);
+    showApp();
+    // 刷新页面：重新加入刚才的房间；真正关闭网页则已由服务端自动退房
+    const rejoin = sessionStorage.getItem('techmeow_rejoin_room');
+    if (rejoin) {
+      sessionStorage.removeItem('techmeow_rejoin_room');
+      try {
+        const v = await api('POST', '/api/rooms/' + rejoin + '/join', {});
+        onEnteredRoom(v);
+      } catch (_) {}
+    }
+  } catch (_) {
+    localStorage.removeItem('techmeow_token');
+    S.token = '';
+    showAuth();
+  }
+})();

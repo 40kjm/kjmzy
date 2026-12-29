@@ -1,0 +1,198 @@
+/* 各桌游专属皮肤与教程面板 */
+.gskin-ddz { --g-accent:#f5c451; --g-bg:#0d3a2c; --g-edge:rgba(245,196,81,.45); }
+.gskin-catan { --g-accent:#e0b94b; --g-bg:#24331f; --g-edge:rgba(224,185,75,.45); }
+.gskin-ttr { --g-accent:#f2b880; --g-bg:#2b2018; --g-edge:rgba(242,184,128,.45); }
+.gskin-av { --g-accent:#8ab4ff; --g-bg:#1a1c30; --g-edge:rgba(138,180,255,.45); }
+.gskin-lab { --g-accent:#38e8ff; --g-bg:#0c1c2e; --g-edge:rgba(56,232,255,.45); }
+
+.visual-stage.gskin-ddz, .visual-stage.gskin-catan,
+.visual-stage.gskin-ttr, .visual-stage.gskin-av, .visual-stage.gskin-lab {
+  border:1px solid var(--g-edge); border-radius:16px; padding:0; overflow:hidden;
+  background:var(--g-bg); box-shadow:inset 0 0 40px rgba(0,0,0,.35), 0 8px 28px rgba(0,0,0,.2);
+  animation:skinIn .45s cubic-bezier(.2,.9,.2,1);
+}
+@keyframes skinIn { from { opacity:0; transform:scale(.97) translateY(6px); } to { opacity:1; transform:none; } }
+
+/* 舞台占中间列主体：棋盘铺满可用高度并完整等比显示，不裁切 */
+.visual-stage.gskin-ddz, .visual-stage.gskin-catan,
+.visual-stage.gskin-ttr, .visual-stage.gskin-av, .visual-stage.gskin-lab {
+  display:flex; flex-direction:column; justify-content:stretch; align-items:stretch;
+}
+.visual-stage.gskin-ddz > *, .visual-stage.gskin-catan > *,
+.visual-stage.gskin-ttr > *, .visual-stage.gskin-av > *, .visual-stage.gskin-lab > * {
+  flex:1 1 auto; min-height:0; display:flex; flex-direction:column;
+}
+.visual-stage.gskin-ddz .ddz-felt, .visual-stage.gskin-ddz .ddz-felt-inner,
+.visual-stage.gskin-catan .catan-map {
+  flex:1 1 0; min-height:0; display:flex; flex-direction:column;
+}
+.visual-stage.gskin-catan .catan-map-inner,
+.visual-stage.gskin-ttr .ttr-canvas {
+  flex:1 1 0; min-height:0; display:grid; grid-template-rows:minmax(0,1fr) auto; place-items:center;
+}
+.visual-stage .seat-strip, .visual-stage .catan-head, .visual-stage .catan-res,
+.visual-stage .ddz-topbar, .visual-stage .ddz-foot,
+.visual-stage .ttr-head, .visual-stage .ttr-rack,
+.visual-stage .av-head, .visual-stage .lab-head,
+.visual-stage .av-quests, .visual-stage .lab-foot { flex:0 0 auto; }
+.visual-stage.gskin-av .av-ring, .visual-stage.gskin-av .av-ring-inner,
+.visual-stage.gskin-lab .lab-screen { flex:1 1 0; min-height:0; display:flex; align-items:center; justify-content:center; }
+
+.seat-strip { display:flex; gap:6px; flex-wrap:wrap; padding:8px 12px; border-bottom:1px solid rgba(255,255,255,.1); }
+.seat-chip { display:flex; align-items:center; gap:5px; padding:4px 9px; border-radius:999px;
+  font-size:11px; background:rgba(0,0,0,.28); border:1px solid rgba(255,255,255,.14); color:#e8f0ff; }
+.seat-chip.turn { border-color:var(--g-accent); box-shadow:0 0 12px var(--g-accent); animation:turnPulse 1.8s infinite; }
+.seat-chip em { font-style:normal; font-size:9px; opacity:.7; }
+@keyframes turnPulse { 50% { box-shadow:0 0 22px var(--g-accent); } }
+
+/* 斗地主：绿呢椭圆形牌桌 */
+.ddz-topbar, .ddz-foot { display:flex; justify-content:space-between; padding:7px 14px; font-size:11px;
+  color:#f5dfaa; letter-spacing:1px; background:linear-gradient(90deg,rgba(0,0,0,.45),rgba(0,0,0,.1)); }
+.ddz-mult { color:var(--g-accent); font-weight:700; }
+.ddz-felt { padding:10px 14px 4px; }
+.ddz-felt-inner { border-radius:120px/24px; border:3px double rgba(245,196,81,.5);
+  background:radial-gradient(ellipse at 50% 40%,#176a4c 0%,#0c4734 65%,#082e22 100%);
+  box-shadow:inset 0 0 50px rgba(0,0,0,.45); padding:8px 6px; min-height:0;
+  display:flex; align-items:center; justify-content:center; animation:feltGlow 6s ease-in-out infinite; }
+@keyframes feltGlow { 50% { box-shadow:inset 0 0 70px rgba(245,196,81,.16); } }
+.ddz-foot { border-top:1px solid rgba(245,196,81,.2); opacity:.85; }
+.gskin-ddz .stage-actions { display:flex; flex-wrap:wrap; gap:6px; }
+.gskin-ddz .stage-actions .btn { border-radius:999px; font-size:12px; padding:7px 12px;
+  background:linear-gradient(180deg,#fff7e2,#e8d3a3); color:#3a2810; border:1px solid #c8a35c; }
+.gskin-ddz .stage-actions .btn.primary { background:linear-gradient(180deg,#f7c95b,#d99728); color:#2b1a06; }
+
+/* 卡坦岛：羊皮纸木框岛屿 + 资源仓 */
+.catan-head, .ttr-head, .av-head, .lab-head { display:flex; justify-content:space-between; align-items:center;
+  padding:9px 14px; font-size:12px; font-weight:700; letter-spacing:.6px; color:var(--g-accent);
+  background:linear-gradient(90deg,rgba(0,0,0,.45),rgba(0,0,0,.1)); border-bottom:1px solid rgba(255,255,255,.1); }
+.catan-map { padding:8px 12px; }
+.catan-map-inner { border:6px solid #6b4b2b; border-radius:14px; padding:4px; display:grid; place-items:center;
+  background:linear-gradient(145deg,#1d3a4a,#123044); box-shadow:inset 0 0 26px rgba(0,0,0,.5), 0 4px 14px rgba(0,0,0,.35); }
+.catan-res { padding:8px 12px 10px; background:rgba(12,18,12,.55); border-top:1px dashed rgba(224,185,75,.35); }
+.catan-res-title { font-size:10px; color:#d8c99c; letter-spacing:1px; margin-bottom:5px; }
+.res-row { display:flex; gap:6px; flex-wrap:wrap; }
+.res-chip { display:flex; align-items:center; gap:6px; padding:4px 9px; border-radius:8px;
+  font-size:11px; color:#f6f1e2; background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.16); }
+.res-chip b { font-weight:600; } .res-chip span { font-weight:800; color:var(--g-accent); font-size:13px; }
+.res-chip.r-wood { border-color:#2f8a5b; } .res-chip.r-brick { border-color:#c06c4a; }
+.res-chip.r-wool { border-color:#7cc35b; } .res-chip.r-grain { border-color:#e0b94b; }
+.res-chip.r-ore { border-color:#7b8ea3; }
+.cost-legend { margin-top:6px; font-size:10px; color:#b9c3a8; }
+
+/* 车票之旅：复古铁路地图 + 车厢卡架 */
+.ttr-canvas { position:relative; margin:8px 12px; border:5px solid #8b6948; border-radius:10px;
+  background:radial-gradient(ellipse at 50% 45%,#efe0bc,#d8c298); overflow:hidden; }
+.ttr-rail-deco { position:absolute; inset:0; pointer-events:none; opacity:.25;
+  background:repeating-linear-gradient(45deg,transparent 0 18px,#6b4b2b 18px 20px); }
+.ttr-canvas svg { position:relative; }
+.ttr-canvas .visual-meta { color:#3d2b18; }
+.ttr-canvas text { paint-order:stroke; stroke:rgba(255,255,255,.65); stroke-width:1.5px; }
+.ttr-rack { padding:8px 12px 10px; background:#241b14; border-top:2px solid #8b6948; }
+.ttr-rack-row { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:6px; font-size:11px; color:#e8d5b8; }
+.ttr-rack-row > b { min-width:62px; color:#f2b880; }
+.ttr-card { padding:3px 8px; border-radius:5px; font-size:10px; font-weight:700; color:#fff;
+  border:1px solid rgba(255,255,255,.35); box-shadow:0 2px 6px rgba(0,0,0,.35); animation:cardDeal .45s both; }
+.ttr-card.c-red { background:#b83232; } .ttr-card.c-blue { background:#2b5bb8; }
+.ttr-card.c-green { background:#2c8548; } .ttr-card.c-yellow { background:#b88a1e; }
+.ttr-card.c-black { background:#333; } .ttr-card.c-white { background:#d9d9d9; color:#222; }
+.ttr-card.c-gray { background:#6d7784; } .ttr-card.c-loco { background:#8b5cf6; }
+.ttr-ticket { padding:3px 8px; border-radius:4px; background:rgba(255,255,255,.1); border:1px dashed #d8b98a; font-size:10px; }
+.ttr-ticket b { color:#f2b880; }
+@keyframes cardDeal { from { opacity:0; transform:translateY(-8px) rotate(-6deg); } to { opacity:1; transform:none; } }
+
+/* 阿瓦隆：圆桌徽章 + 任务封蜡 */
+.av-ring { padding:6px 12px; background:radial-gradient(circle at 50% 45%,#262a45,#101223 75%); }
+.av-ring-inner { border:2px solid rgba(138,180,255,.35); border-radius:50%/18%;
+  box-shadow:inset 0 0 40px rgba(138,180,255,.12); padding:6px; min-height:0;
+  display:flex; align-items:center; justify-content:center; }
+.av-quests { display:flex; align-items:center; gap:8px; padding:9px 14px; flex-wrap:wrap;
+  background:#101223; border-top:1px solid rgba(138,180,255,.25); font-size:10px; color:#b8c8ea; }
+.av-quest { width:26px; height:26px; border-radius:50%; display:flex; align-items:center; justify-content:center;
+  font-weight:800; border:2px solid #596b94; background:#1b2038; color:#b8c8ea; }
+.av-quest.now { border-color:#8ab4ff; box-shadow:0 0 14px #8ab4ff; animation:turnPulse 2s infinite; }
+.av-quest.good { border-color:#38bdf8; background:#0e3a56; color:#bae6fd; }
+.av-quest.evil { border-color:#f43f5e; background:#521426; color:#fecdd3; }
+.av-quests-tip { margin-left:auto; }
+
+/* 骰子工坊：科幻控制台 */
+.lab-screen { padding:14px; background:radial-gradient(ellipse at 50% 35%,#133750,#091625 75%);
+  border-top:1px solid rgba(56,232,255,.25); border-bottom:1px solid rgba(56,232,255,.25); min-height:0;
+  display:flex; align-items:center; justify-content:center; box-shadow:inset 0 0 36px rgba(56,232,255,.1); }
+.lab-foot { display:flex; justify-content:space-between; padding:8px 14px; font-size:10px; color:#7bdff2; }
+
+/* 等待开局封面 */
+.waiting-hero { text-align:center; padding:34px 20px; color:var(--text); }
+.waiting-emblem { font-size:52px; animation:floatY 3.2s ease-in-out infinite; }
+.waiting-hero h3 { margin:8px 0 4px; font-size:22px; color:var(--g-accent); }
+.waiting-hero p { margin:0 0 12px; font-size:12px; color:var(--muted); }
+.waiting-rule { display:inline-block; text-align:left; font-size:11px; line-height:1.9; color:var(--muted);
+  background:rgba(0,0,0,.18); padding:10px 16px; border-radius:10px; border:1px solid var(--g-edge); }
+
+/* 按游戏定制行动按钮分组 */
+.stage-actions.act-ddz { gap:6px; }
+.stage-actions.act-catan .btn { border-left:3px solid #e0b94b; }
+.stage-actions.act-ttr .btn { border-left:3px solid #f2b880; }
+.stage-actions.act-av .btn { border-radius:999px; border:1px solid rgba(138,180,255,.45); }
+.stage-actions.act-lab .btn { border:1px solid rgba(56,232,255,.45); font-family:monospace; }
+.stage-actions .btn.tut-hint { position:relative; outline:2px solid #22e6ff; outline-offset:2px;
+  box-shadow:0 0 18px rgba(34,230,255,.65); animation:hintPulse 1.3s infinite; }
+@keyframes hintPulse { 50% { box-shadow:0 0 28px rgba(34,230,255,.95); } }
+
+/* 可点击交互目标 */
+.catan-target { cursor:pointer; animation:targetPulse 1.5s infinite; }
+.catan-target.tile { fill:rgba(255,255,255,.22); stroke:#ffd166; stroke-width:.09; stroke-dasharray:.16 .1; }
+.catan-target.vertex { fill:rgba(255,225,110,.72); stroke:#fff; stroke-width:.06; }
+.catan-target.edge { stroke:#ffd166; stroke-width:.28; stroke-linecap:round; opacity:.78; }
+.catan-target:hover { fill:rgba(255,240,160,.95); stroke:#fff; opacity:1; }
+.ttr-target { stroke:#ffd166; stroke-width:12; stroke-linecap:round; opacity:.45; cursor:pointer;
+  animation:targetPulse 1.5s infinite; }
+.ttr-target:hover { stroke:#fff3b0; opacity:.85; }
+@keyframes targetPulse { 50% { opacity:.45; } }
+.poker.pickable { cursor:pointer; transition:transform .16s; }
+.poker.pickable:hover { transform:translateY(-9px); }
+.poker.picked { transform:translateY(-14px); box-shadow:0 0 14px #22e6ff; outline:2px solid #22e6ff; }
+.av-team-pick { display:flex; flex-wrap:wrap; gap:6px; padding:8px 10px; background:rgba(138,180,255,.08);
+  border:1px solid rgba(138,180,255,.3); border-radius:10px; margin-top:6px; }
+.av-team-chip { cursor:pointer; padding:5px 10px; border-radius:99px; font-size:11px;
+  border:1px solid rgba(138,180,255,.4); color:#d8e5ff; background:rgba(0,0,0,.25); }
+.av-team-chip.sel { background:#3b6fd8; border-color:#8ab4ff; color:#fff; box-shadow:0 0 12px #8ab4ff; }
+
+/* 教程侧栏 */
+.tut-panel { position:fixed; right:18px; top:76px; bottom:18px; width:330px; z-index:30;
+  background:var(--panel-solid); border:1px solid var(--border); border-radius:16px;
+  box-shadow:0 18px 50px rgba(0,0,0,.45); overflow:auto; backdrop-filter:blur(16px);
+  animation:skinIn .35s ease-out; }
+.tut-wrap { padding:14px; color:var(--text); }
+.tut-head { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; }
+.tut-tag { font-size:10px; letter-spacing:1px; color:var(--accent); font-weight:700; }
+.tut-head h3 { margin:4px 0 12px; font-size:15px; }
+.tut-progress { position:relative; height:16px; border-radius:99px; background:var(--input); overflow:hidden; margin-bottom:10px; }
+.tut-progress-bar { height:100%; background:linear-gradient(90deg,var(--primary),var(--accent)); transition:width .4s; }
+.tut-progress span { position:absolute; inset:0; text-align:center; font-size:10px; line-height:16px; color:#fff; font-weight:700; }
+.tut-live { padding:9px 10px; border-radius:10px; font-size:11px; line-height:1.65;
+  background:rgba(34,230,255,.12); border:1px solid rgba(34,230,255,.4); margin-bottom:10px; }
+.tut-step { padding:8px 10px; border-radius:9px; margin-bottom:6px; border:1px solid var(--border); opacity:.6; }
+.tut-step.active { opacity:1; border-color:var(--accent); background:rgba(34,230,255,.08); }
+.tut-step.done { opacity:.85; border-color:rgba(34,197,94,.5); }
+.tut-step-head { display:flex; align-items:center; gap:7px; font-size:12px; }
+.tut-num { width:19px; height:19px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center;
+  font-size:10px; font-weight:800; background:var(--primary); color:#fff; }
+.tut-step.done .tut-num { background:#22c55e; }
+.tut-step p { margin:5px 0 0; font-size:11px; line-height:1.6; color:var(--muted); }
+.tut-rules { margin-top:10px; font-size:11px; color:var(--muted); }
+.tut-rules summary { cursor:pointer; color:var(--accent); font-weight:700; padding:4px 0; }
+.tut-rules ol { padding-left:18px; line-height:1.8; margin:6px 0; }
+.tut-actions { display:flex; gap:8px; margin-top:12px; }
+.tut-actions .btn { flex:1; font-size:11px; padding:7px 6px; }
+@media (max-width:1100px) { .tut-panel { width:290px; right:8px; } }
+
+/* 五款桌游整块舞台换肤：只改配色与边框，界面保持简洁 */
+.col-mid[data-game="dou_dizhu"]    { --primary:#16855b; --accent:#34d399; border-color:rgba(52,211,153,.42); }
+.col-mid[data-game="catan"]        { --primary:#b7791f; --accent:#f6c453; border-color:rgba(246,196,83,.42); }
+.col-mid[data-game="ticket_to_ride"] { --primary:#9b4f2c; --accent:#e8a45c; border-color:rgba(232,164,92,.42); }
+.col-mid[data-game="avalon"]       { --primary:#5b3ea8; --accent:#b69cff; border-color:rgba(182,156,255,.42); }
+.col-mid[data-game="selftest"]     { --primary:#1d74b8; --accent:#38e8ff; border-color:rgba(56,232,255,.42); }
+.col-mid .stage-head { border-bottom-color:var(--border); }
+.turn-timer { font-size:12px; font-weight:700; color:var(--accent); padding:4px 9px;
+  border:1px solid rgba(255,255,255,.18); border-radius:99px; background:rgba(0,0,0,.25); }
+.turn-timer.urgent { color:#ff7b8a; border-color:rgba(255,123,138,.6); animation:targetPulse .8s infinite; }

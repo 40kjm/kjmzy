@@ -1,0 +1,13 @@
+{
+  "name": "techmeow-boardgame",
+  "version": "1.0.0",
+  "private": true,
+  "description": "科技喵桌游 · 联机桌游平台（纯 Node.js 内置模块，零第三方依赖）",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
