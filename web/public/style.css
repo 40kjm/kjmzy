@@ -257,12 +257,23 @@ body:has(.tut-panel:not(.hidden)) .lobby-view.in-game .col-right { right:356px; 
 
 @media (max-width:1100px) { .auth-shell { grid-template-columns:1fr; } .cover-panel { display:none; } }
 @media (max-width:960px) {
-  .lobby-view, .lobby-view.in-game { grid-template-columns:1fr; grid-template-rows:none; overflow:auto; }
+  .lobby-view { grid-template-columns:1fr; grid-template-rows:none; overflow:auto; }
+  /* 对局中窄屏也必须单屏满高、不出现整页滚动，地图吃满剩余高度 */
+  .lobby-view.in-game { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr); overflow:hidden; }
   .col { min-height:250px; }
   .col-mid { min-height:560px; }
-  .lobby-view.in-game .col-mid { min-height:calc(100vh - 76px); }
-  .visual-stage, .lobby-view.in-game .visual-stage { min-height:340px; }
-  .lobby-view.in-game .col-right { width:250px; height:250px; right:8px; bottom:8px; }
-  body:has(.tut-panel:not(.hidden)) .lobby-view.in-game .col-right { right:310px; }
+  .lobby-view.in-game .col-mid { min-height:0; height:100%; overflow:hidden; }
+  .visual-stage { min-height:340px; }
+  .lobby-view.in-game .visual-stage { flex:1 1 0; min-height:0; }
+  .lobby-view.in-game .stage-body { max-height:34px; min-height:24px; padding:2px 3px; }
+  .lobby-view.in-game .stage-actions { max-height:44px; }
+  .lobby-view.in-game .room-bar, .lobby-view.in-game .leave-bar { padding-top:4px; }
+  .lobby-view.in-game .catan-head { padding:5px 10px; }
+  .lobby-view.in-game .catan-res { padding:4px 8px 5px; }
+  .lobby-view.in-game .catan-res .cost-legend { display:none; }
+  .lobby-view.in-game .catan-res .res-row { gap:4px; }
+  .lobby-view.in-game .catan-map { padding:2px 6px; }
+  .lobby-view.in-game .col-right { width:220px; height:220px; right:8px; bottom:8px; }
+  body:has(.tut-panel:not(.hidden)) .lobby-view.in-game .col-right { right:280px; }
   .topbar { height:auto; flex-wrap:wrap; padding:8px; }
 }

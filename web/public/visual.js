@@ -104,7 +104,8 @@
       const a = vpos.get(e.a), c = vpos.get(e.b);
       if (a && c) targets += `<line class="catan-target edge" data-catan="edge" data-id="${eid}" x1="${a.x}" y1="${a.y}" x2="${c.x}" y2="${c.y}"/>`;
     });
-    return `<svg class="board-svg" viewBox="-3.9 -3.6 7.8 7.2">${tiles}${roads}${houses}${cities}${targets}</svg>
+    // 19 格六边形真实顶点范围 x∈[-4.47,4.47], y∈[-4,4]，留边距完整显示不裁切
+    return `<svg class="board-svg" viewBox="-4.75 -4.35 9.5 8.7" preserveAspectRatio="xMidYMid meet">${tiles}${roads}${houses}${cities}${targets}</svg>
       <div class="visual-meta">${dice} 🌲木 🧱砖 🐑羊 🌾麦 ⛏️矿 · 10 分获胜${targets ? ' · <b style="color:var(--accent)">点击高亮位置放置</b>' : ''}</div>`;
   }
 
