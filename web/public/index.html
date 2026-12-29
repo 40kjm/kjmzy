@@ -7,8 +7,8 @@
   <link rel="icon" href="/favicon.ico">
   <meta property="og:image" content="/assets/cover.jpg">
   <script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
-  <link rel="stylesheet" href="/style.css?v=20261229e">
-  <link rel="stylesheet" href="/game_ui.css?v=20261229e">
+  <link rel="stylesheet" href="/style.css?v=20261229f">
+  <link rel="stylesheet" href="/game_ui.css?v=20261229f">
 </head>
 <body>
   <canvas id="starfield"></canvas>
@@ -83,7 +83,7 @@
       <div class="picker-hero">
         <div class="hero-tag">◈ GAME LIBRARY · 实时联机</div>
         <h2>今天玩点什么？</h2>
-        <p>四款经典桌游已配好服务端规则与 AI，打开即连、建房即玩，无需任何设置。</p>
+        <p>四款经典桌游已配好服务端规则与 AI，另有《山河沙盘》原版内嵌，打开即连、建房即玩，无需任何设置。</p>
       </div>
       <div id="game-cards" class="game-cards"></div>
       <div class="picker-foot">
@@ -176,6 +176,20 @@
         </div>
       </div>
     </section>
+
+    <!-- 山河沙盘：原版网页内嵌 -->
+    <section id="view-shanhe" class="view shanhe-view hidden">
+      <div class="shanhe-bar">
+        <button class="btn ghost" id="btn-shanhe-back">← 返回选游</button>
+        <strong>🏯 山河沙盘</strong>
+        <span class="muted" style="font-size:11px">原版内嵌 · 使用游戏内账号与联机</span>
+        <span style="margin-left:auto;display:flex;gap:6px">
+          <button class="mini-btn" id="btn-shanhe-guide">玩法说明</button>
+          <button class="mini-btn" id="btn-shanhe-new">新窗口打开 ↗</button>
+        </span>
+      </div>
+      <iframe id="shanhe-frame" title="山河沙盘" allow="autoplay; fullscreen; microphone; clipboard-read; clipboard-write" referrerpolicy="no-referrer"></iframe>
+    </section>
   </div>
 
   <aside id="tutorial-panel" class="tut-panel hidden"></aside>
@@ -189,9 +203,9 @@
   </div>
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/fx.js?v=20261229e"></script>
-  <script src="/game_ui.js?v=20261229e"></script>
-  <script src="/visual.js?v=20261229e"></script>
-  <script src="/app.js?v=20261229e"></script>
+  <script src="/fx.js?v=20261229f"></script>
+  <script src="/game_ui.js?v=20261229f"></script>
+  <script src="/visual.js?v=20261229f"></script>
+  <script src="/app.js?v=20261229f"></script>
 </body>
 </html>

@@ -22,7 +22,9 @@ const GAMES = [
   { id:'avalon', name:'阿瓦隆', minPlayers:5, maxPlayers:10, status:'ready', icon:'🗡️',
     desc:'隐藏阵营推理：梅林、派西维尔、刺客，组队投票、任务成败与终局刺杀' },
   { id:'selftest', name:'科技喵·骰子工坊', minPlayers:2, maxPlayers:4, status:'ready', demo:true, icon:'🎲',
-    desc:'联机/AI/隐藏信息/结算全流程示例，上手最快' }
+    desc:'联机/AI/隐藏信息/结算全流程示例，上手最快' },
+  { id:'shanhe', name:'山河沙盘', minPlayers:1, maxPlayers:1, status:'ready', external:'https://shanheshapan.us.ci/',
+    icon:'🏯', desc:'原版内嵌：宣纸水墨风沙盘策略大作，自带原站账号、存档与联机，进入即玩' }
 ];
 
 let emit = () => {};
@@ -73,6 +75,7 @@ function runBots(r) {
 }
 function createRoom(u, gameId, name, tutorial) {
   const g = gameById(gameId);
+  if (g.external) throw new HttpError(400, `${g.name} 为原版内嵌游戏，请从选游页直接点击进入`);
   const acc = db.get().users[db.keyOf(u.username)];
   const id = crypto.randomBytes(3).toString('hex').toUpperCase();
   const fee = tutorial ? 0 : Math.max(0, Math.floor(Number(db.get().settings.roomCost) || 0));

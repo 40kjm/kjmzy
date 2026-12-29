@@ -83,10 +83,16 @@ function updateUser(u) {
   applySkin();
 }
 function syncMe() { return api('GET', '/api/auth/me').then(d => { if (d && d.user) updateUser(d.user); }).catch(() => {}); }
+function closeShanheFrame() {
+  const f = $('shanhe-frame');
+  if (f && f.getAttribute('src')) f.removeAttribute('src'); // 离开时停止原版页面运行
+}
 function showPicker() {
   $('view-picker').classList.remove('hidden');
   $('view-lobby').classList.add('hidden');
   $('view-chat').classList.add('hidden');
+  $('view-shanhe').classList.add('hidden');
+  closeShanheFrame();
   S.chatPage = 'picker';
   renderPicker();
 }
@@ -94,6 +100,8 @@ function showLobby() {
   $('view-picker').classList.add('hidden');
   $('view-lobby').classList.remove('hidden');
   $('view-chat').classList.add('hidden');
+  $('view-shanhe').classList.add('hidden');
+  closeShanheFrame();
   S.chatPage = 'lobby';
   renderLobbyGames();
   renderRooms();
@@ -103,9 +111,19 @@ function showChat() {
   $('view-picker').classList.add('hidden');
   $('view-lobby').classList.add('hidden');
   $('view-chat').classList.remove('hidden');
+  $('view-shanhe').classList.add('hidden');
+  closeShanheFrame();
   S.chatPage = 'chat';
   refreshConversations();
   renderChatPage();
+}
+function openShanhe(url) {
+  $('view-picker').classList.add('hidden');
+  $('view-lobby').classList.add('hidden');
+  $('view-chat').classList.add('hidden');
+  $('view-shanhe').classList.remove('hidden');
+  $('shanhe-frame').src = url || 'https://shanheshapan.us.ci/';
+  S.chatPage = 'shanhe';
 }
 
 // ---------- SSE ----------
@@ -169,44 +187,62 @@ function connectSse() {
 }
 
 // ---------- 选游页 ----------
+function shanheGuide() {
+  openModal('shanhe_guide', '山河沙盘 · 玩法说明');
+}
 function renderPicker() {
   const wrap = $('game-cards');
-  wrap.innerHTML = S.games.map((g, i) => `
-    <div class="game-card ${g.status === 'ready' ? 'ready' : ''}" data-game="${esc(g.id)}" style="animation-delay:${i*70}ms">
+  wrap.innerHTML = S.games.map((g, i) => {
+    const ext = !!g.external;
+    return `<div class="game-card ${g.status === 'ready' ? 'ready' : ''}" data-game="${esc(g.id)}" style="animation-delay:${i*70}ms">
       <div class="game-icon">${g.icon || '🎲'}</div>
       <h3>${esc(g.name)}</h3>
       <p>${esc(g.desc || '')}</p>
       <div class="card-meta">
-        <span>${g.minPlayers}-${g.maxPlayers} 人 · 开房 -${S.settings.roomCost || 0} 🪙</span>
-        <span class="badge ${g.status === 'ready' ? 'ready' : 'coming'}">${g.status === 'ready' ? '可进入' : '待接入'}</span>
+        <span>${ext ? '原版内嵌 · 不扣小白币' : `${g.minPlayers}-${g.maxPlayers} 人 · 开房 -${S.settings.roomCost || 0} 🪙`}</span>
+        <span class="badge ${g.status === 'ready' ? 'ready' : 'coming'}">${ext ? '进入即玩' : g.status === 'ready' ? '可进入' : '待接入'}</span>
       </div>
       ${g.status === 'ready' ? `<div class="card-actions">
-        <button class="btn primary" data-play="${esc(g.id)}">开始对局</button>
-        <button class="btn ghost" data-tutorial="${esc(g.id)}">📖 教程模式</button>
+        ${ext ? `<button class="btn primary" data-external="${esc(g.external)}">进入山河沙盘</button>
+                <button class="btn ghost" data-shanhe-guide="1">📖 玩法说明</button>`
+             : `<button class="btn primary" data-play="${esc(g.id)}">开始对局</button>
+                <button class="btn ghost" data-tutorial="${esc(g.id)}">📖 教程模式</button>`}
       </div>` : ''}
-    </div>`).join('');
+    </div>`;
+  }).join('');
   wrap.querySelectorAll('[data-play]').forEach(el => {
     el.onclick = e => { e.stopPropagation(); S.selectedGame = el.dataset.play; S.tutorial = false; openRoomByGame(S.selectedGame); };
   });
   wrap.querySelectorAll('[data-tutorial]').forEach(el => {
     el.onclick = e => { e.stopPropagation(); S.selectedGame = el.dataset.tutorial; S.tutorial = true; openTutorialGame(S.selectedGame); };
   });
+  wrap.querySelectorAll('[data-external]').forEach(el => {
+    el.onclick = e => { e.stopPropagation(); openShanhe(el.dataset.external); };
+  });
+  wrap.querySelectorAll('[data-shanhe-guide]').forEach(el => {
+    el.onclick = e => { e.stopPropagation(); shanheGuide(); };
+  });
   wrap.querySelectorAll('.game-card.ready').forEach(el => {
-    el.onclick = () => { S.selectedGame = el.dataset.game; S.tutorial = false; openRoomByGame(S.selectedGame); };
+    el.onclick = () => {
+      const g = S.games.find(x => x.id === el.dataset.game);
+      if (g && g.external) return openShanhe(g.external);
+      S.selectedGame = el.dataset.game; S.tutorial = false; openRoomByGame(S.selectedGame);
+    };
   });
 }
 function renderLobbyGames() {
   $('lobby-games').innerHTML = S.games.map(g => `
     <div class="list-item ${S.selectedGame === g.id ? 'active' : ''}" data-game="${esc(g.id)}">
       <b>${g.icon || ''} ${esc(g.name)}</b>
-      <span class="muted"> · ${g.status === 'ready' ? '可建房' : '待接入'}（${g.minPlayers}-${g.maxPlayers}人）</span>
+      <span class="muted"> · ${g.external ? '原版内嵌 · 进入即玩' : g.status === 'ready' ? '可建房' : '待接入'}${g.external ? '' : `（${g.minPlayers}-${g.maxPlayers}人）`}</span>
     </div>`).join('');
   $('lobby-games').querySelectorAll('.list-item').forEach(el => {
     el.onclick = () => {
-      if (el.dataset.game && S.games.find(g => g.id === el.dataset.game && g.status === 'ready')) {
-        S.selectedGame = el.dataset.game;
-        renderLobbyGames();
-      }
+      const g = S.games.find(x => x.id === el.dataset.game && x.status === 'ready');
+      if (!g) return;
+      if (g.external) return openShanhe(g.external);
+      S.selectedGame = g.id;
+      renderLobbyGames();
     };
   });
 }
@@ -660,6 +696,16 @@ function renderModal() {
   else if (S.modal === 'codes') renderCodes();
   else if (S.modal === 'account') renderAccount();
   else if (S.modal === 'admin') renderAdmin();
+  else if (S.modal === 'shanhe_guide') {
+    $('modal-body').innerHTML = `
+      <p style="line-height:1.9;font-size:13px">
+        《山河沙盘》为本平台<strong>原版内嵌</strong>的完整策略网页游戏，保留其原始规则、画风与联机体系。<br><br>
+        · 点击「进入山河沙盘」即可在全屏窗口内直接游玩，也可点右上角「新窗口打开」。<br>
+        · 进入后按页面引导创建原站账号或登录，内置新手教程与沙盘推演说明。<br>
+        · 原站账号、存档、联机房间与科技喵的小白币/账户体系各自独立，不互相扣费。<br>
+        · 想返回本平台，点左上角「← 返回选游」即可。
+      </p>`;
+  }
 }
 
 function renderShop() {
@@ -936,8 +982,12 @@ $('auth-form').onsubmit = async e => {
 $('btn-logout').onclick = () => {
   localStorage.removeItem('techmeow_token');
   S.token = ''; S.user = null; S.currentRoom = null; S.view = null;
+  closeShanheFrame();
   showAuth();
 };
+$('btn-shanhe-back').onclick = showPicker;
+$('btn-shanhe-guide').onclick = shanheGuide;
+$('btn-shanhe-new').onclick = () => window.open('https://shanheshapan.us.ci/', '_blank', 'noopener');
 $('btn-picker').onclick = showPicker;
 $('btn-enter-lobby').onclick = showLobby;
 $('btn-shop').onclick = () => openModal('shop', '皮肤商城');

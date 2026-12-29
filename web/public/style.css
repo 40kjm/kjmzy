@@ -255,6 +255,14 @@ body:has(.tut-panel:not(.hidden)) .lobby-view.in-game .col-right { right:356px; 
 @keyframes questPulse { 50%{transform:scale(1.18);box-shadow:0 0 18px var(--accent)} }
 .visual-meta { font-size:11px; color:var(--muted); padding:5px 10px; text-align:center; }
 
+/* 山河沙盘：原版网页内嵌 */
+.shanhe-view { display:flex; flex-direction:column; gap:0; min-height:0; }
+.shanhe-bar { flex:none; display:flex; align-items:center; gap:10px; padding:6px 12px;
+  border:1px solid var(--border); border-radius:10px; background:var(--panel); font-size:13px; }
+.shanhe-bar .btn { font-size:11px; padding:5px 11px; }
+#shanhe-frame { flex:1 1 0; min-height:0; width:100%; border:1px solid var(--border);
+  border-radius:12px; background:#ece4d2; margin-top:8px; }
+
 @media (max-width:1100px) { .auth-shell { grid-template-columns:1fr; } .cover-panel { display:none; } }
 @media (max-width:960px) {
   .lobby-view { grid-template-columns:1fr; grid-template-rows:none; overflow:auto; }
