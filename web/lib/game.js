@@ -25,16 +25,22 @@ const GAMES = [
     desc:'联机/AI/隐藏信息/结算全流程示例，上手最快' },
   { id:'shanhe', name:'山河沙盘', minPlayers:1, maxPlayers:1, status:'ready', external:'https://shanheshapan.us.ci/',
     icon:'🏯', desc:'原版内嵌：宣纸水墨风沙盘策略大作，自带原站账号、存档与联机，进入即玩',
-    guide:'shanhe_guide', netLabel:'点对点联机 · 建议同网/热点', netMode:'p2p' },
-  { id:'jiangshan', name:'江山时序', minPlayers:1, maxPlayers:1, status:'ready', external:'https://deanchen.me/jiangshan-map/?embed=1',
-    icon:'🗺️', desc:'中国历史交互舆图与时间轴：拉轴看疆域、点地溯源、双阵营事件沙盘，官方支持嵌入',
-    guide:'jiangshan_guide', netLabel:'单人舆图 · 无需联机', netMode:'solo' },
+    guide:'shanhe_guide', netLabel:'沙盘策略 · 点对点联机（建议同网/热点）', netMode:'p2p' },
+  { id:'hullqin', name:'HullQin 桌游合集', minPlayers:1, maxPlayers:1, status:'ready', external:'https://game.hullqin.cn/',
+    icon:'🎲', desc:'70+ 款即玩联机桌游：UNO、狼人杀、卡坦岛、璀璨宝石、飞行棋、斗地主、卡卡颂、七大奇迹、铁路环游……建房邀好友跨网同玩',
+    guide:'hullqin_guide', netLabel:'联机桌游合集 · 服务器中转跨网', netMode:'server' },
+  { id:'playstrategy', name:'PlayStrategy 棋类大厅', minPlayers:1, maxPlayers:1, status:'ready', external:'https://playstrategy.org/',
+    icon:'♟️', desc:'40+ 种棋类即玩：国际象棋、围棋、中国象棋、将棋、跳棋、黑白棋、五子棋、双陆棋，支持 AI 与实时联机',
+    guide:'playstrategy_guide', netLabel:'棋类大厅 · AI + 跨网实时联机', netMode:'server' },
+  { id:'pokerth', name:'PokerTH 德州扑克', minPlayers:1, maxPlayers:1, status:'ready', external:'https://webclient.pokerth.net/',
+    icon:'🃏', desc:'开源德州扑克网页版：单机 AI 训练、官方网络对战、发邀请链接和朋友跨网同桌',
+    guide:'pokerth_guide', netLabel:'扑克牌桌 · AI + 跨网联机', netMode:'server' },
   { id:'chinaciv', name:'华夏文明 ChinaCiv', minPlayers:1, maxPlayers:1, status:'ready', external:'https://lijianming0705-ai.github.io/chinaciv/',
     icon:'🏛️', desc:'开源中国五千年 4X 策略：标准中国六角舆图、夏/战国/唐/明四大剧本与 AI 对手',
-    guide:'chinaciv_guide', netLabel:'单机 AI · 无需联机', netMode:'solo' },
+    guide:'chinaciv_guide', netLabel:'4X 策略沙盘 · 人机对战', netMode:'solo' },
   { id:'slg_three', name:'三国 SLG · 跨网沙盘', minPlayers:1, maxPlayers:1, status:'ready', external:'https://slg.yuntianyou.cc/',
     icon:'⚔️', desc:'全服实时三国沙盘：51 座历史名城、联盟国战、服务器权威中转，不同网络可直接同玩',
-    guide:'slg_guide', netLabel:'服务器中转 · 跨网联机', netMode:'server' }
+    guide:'slg_guide', netLabel:'跨网沙盘 · 服务器中转联机', netMode:'server' }
 ];
 
 let emit = () => {};
