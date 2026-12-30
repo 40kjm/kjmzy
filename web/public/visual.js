@@ -65,13 +65,16 @@
     const HARBOR_NAME = { generic:'通用港', wood:'木材港', brick:'砖块港', wool:'羊毛港', grain:'麦子港', ore:'矿石港' };
     const tiles = b.tiles.map(t => {
       const robber = t.id === b.robber;
-      const tip = `${TERRAIN_NAME[t.terrain]}${t.num ? ' · 数字 ' + t.num + '（' + ({2:1,3:2,4:3,5:4,6:5,8:5,9:4,10:3,11:2,12:1})[t.num] + '/36）' : ' · 强盗初始地'}${robber ? ' · 🕵️强盗在此（停产出）' : ''}`;
+      const tip = `${TERRAIN_NAME[t.terrain]}${t.num ? ' · 数字 ' + t.num + '（' + ({2:1,3:2,4:3,5:4,6:5,8:5,9:4,10:3,11:2,12:1})[t.num] + '/36）' : ' · 强盗初始地'}${robber ? ' · 🏴‍☠️强盗在此（停产出）' : ''}`;
       return `<g class="hex-pop" data-tip="${esc(tip)}">
         <polygon points="${hexPoints(t.cx,t.cy)}" fill="${CATAN_COLORS[t.terrain]}" stroke="rgba(255,255,255,.35)" stroke-width=".06"/>
         <text x="${t.cx}" y="${t.cy - .1}" text-anchor="middle" font-size=".46">${CATAN_ICONS[t.terrain]}</text>
         ${t.num ? `<circle cx="${t.cx}" cy="${t.cy + .38}" r=".24" fill="#0b1628" opacity=".82"/>
           <text x="${t.cx}" y="${t.cy + .47}" text-anchor="middle" fill="${(t.num===6||t.num===8)?'#ff6b81':'#fff'}" font-size=".28" font-weight="700">${t.num}</text>` : ''}
-        ${robber ? `<text x="${t.cx}" y="${t.cy + .45}" text-anchor="middle" font-size=".5" class="robber-hop">🕵️</text>` : ''}
+        ${robber ? `<g class="robber-mark">
+          <circle cx="${t.cx}" cy="${t.cy + .38}" r=".30" fill="#131d30" stroke="#ffd166" stroke-width=".065" opacity=".96"/>
+          <text x="${t.cx}" y="${t.cy + .50}" text-anchor="middle" font-size=".40" class="robber-hop">🏴‍☠️</text>
+        </g>` : ''}
         <title>${esc(tip)}</title>
       </g>`;
     }).join('');

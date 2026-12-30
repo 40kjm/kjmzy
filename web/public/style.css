@@ -242,8 +242,8 @@ body:has(.tut-panel:not(.hidden)) .lobby-view.in-game .col-right { right:356px; 
 .board-svg { display:block; width:100%; height:100%; min-height:0; max-height:100%; flex:0 0 auto; }
 .hex-pop { animation:hexPop .5s cubic-bezier(.2,1.5,.3,1); transform-box:fill-box; transform-origin:center; }
 @keyframes hexPop { from{transform:scale(.2);opacity:0} to{transform:scale(1);opacity:1} }
-.robber-hop { animation:robberHop 1.6s ease-in-out infinite; transform-box:fill-box; transform-origin:center; }
-@keyframes robberHop { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-8px)} }
+.robber-hop { animation:robberHop 1.8s ease-in-out infinite; transform-box:fill-box; transform-origin:center; }
+@keyframes robberHop { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-14%)} }
 .route-flow { stroke-dasharray:6 8; animation:dashFlow 1.4s linear infinite; }
 @keyframes dashFlow { to{stroke-dashoffset:-28} }
 .route-claim { animation:routeGlow .8s ease; }
