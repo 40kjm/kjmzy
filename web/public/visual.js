@@ -59,15 +59,29 @@
       const i = players.findIndex(p => p.username === name);
       return PLAYER_COLORS[(i < 0 ? 0 : i) % PLAYER_COLORS.length];
     };
+    const TERRAIN_NAME = { forest:'森林（木材）', pasture:'牧场（羊毛）', fields:'农田（麦子）',
+      hills:'丘陵（砖块）', mountains:'矿山（矿石）', desert:'沙漠（无产出）' };
+    const HARBOR_ICON = { generic:'⚓', wood:'🪵', brick:'🧱', wool:'🐑', grain:'🌾', ore:'⛏️' };
+    const HARBOR_NAME = { generic:'通用港', wood:'木材港', brick:'砖块港', wool:'羊毛港', grain:'麦子港', ore:'矿石港' };
     const tiles = b.tiles.map(t => {
       const robber = t.id === b.robber;
-      return `<g class="hex-pop">
+      const tip = `${TERRAIN_NAME[t.terrain]}${t.num ? ' · 数字 ' + t.num + '（' + ({2:1,3:2,4:3,5:4,6:5,8:5,9:4,10:3,11:2,12:1})[t.num] + '/36）' : ' · 强盗初始地'}${robber ? ' · 🕵️强盗在此（停产出）' : ''}`;
+      return `<g class="hex-pop" data-tip="${esc(tip)}">
         <polygon points="${hexPoints(t.cx,t.cy)}" fill="${CATAN_COLORS[t.terrain]}" stroke="rgba(255,255,255,.35)" stroke-width=".06"/>
         <text x="${t.cx}" y="${t.cy - .1}" text-anchor="middle" font-size=".46">${CATAN_ICONS[t.terrain]}</text>
         ${t.num ? `<circle cx="${t.cx}" cy="${t.cy + .38}" r=".24" fill="#0b1628" opacity=".82"/>
           <text x="${t.cx}" y="${t.cy + .47}" text-anchor="middle" fill="${(t.num===6||t.num===8)?'#ff6b81':'#fff'}" font-size=".28" font-weight="700">${t.num}</text>` : ''}
         ${robber ? `<text x="${t.cx}" y="${t.cy + .45}" text-anchor="middle" font-size=".5" class="robber-hop">🕵️</text>` : ''}
+        <title>${esc(tip)}</title>
       </g>`;
+    }).join('');
+    const harbors = (v.harbors || []).map(h => {
+      const tip = `${esc(HARBOR_NAME[h.type] || '港口')} ${h.ratio}:1 · 在相邻两个顶点之一建造村落或城市即可使用（${h.type === 'generic' ? '任意资源' : '对应资源'} ${h.ratio} 份换 1 份任意资源）`;
+      return `<g class="catan-harbor" data-tip="${tip}">
+        <line x1="${h.mx}" y1="${h.my}" x2="${h.cx}" y2="${h.cy}" stroke="#e0b94b" stroke-width=".06"/>
+        <circle cx="${h.cx}" cy="${h.cy}" r=".29" fill="#16283a" stroke="#e0b94b" stroke-width=".06"/>
+        <text x="${h.cx}" y="${h.cy + .09}" text-anchor="middle" font-size=".22" fill="#ffe08a">${HARBOR_ICON[h.type] || '⚓'}${h.ratio}</text>
+        <title>${tip}</title></g>`;
     }).join('');
     const roads = (v.buildings.roads||[]).map(r => {
       const a = vpos.get(r.a), c = vpos.get(r.b);
@@ -104,8 +118,8 @@
       const a = vpos.get(e.a), c = vpos.get(e.b);
       if (a && c) targets += `<line class="catan-target edge" data-catan="edge" data-id="${eid}" x1="${a.x}" y1="${a.y}" x2="${c.x}" y2="${c.y}"/>`;
     });
-    // 19 格六边形真实顶点范围 x∈[-4.47,4.47], y∈[-4,4]，留边距完整显示不裁切
-    return `<svg class="board-svg" viewBox="-4.75 -4.35 9.5 8.7" preserveAspectRatio="xMidYMid meet">${tiles}${roads}${houses}${cities}${targets}</svg>
+    // 19 格岛屿 + 外圈 9 座港口，留边距完整显示不裁切
+    return `<svg class="board-svg" viewBox="-5.45 -4.95 10.9 9.9" preserveAspectRatio="xMidYMid meet">${tiles}${harbors}${roads}${houses}${cities}${targets}</svg>
       <div class="visual-meta">${dice} 🌲木 🧱砖 🐑羊 🌾麦 ⛏️矿 · 10 分获胜${targets ? ' · <b style="color:var(--accent)">点击高亮位置放置</b>' : ''}</div>`;
   }
 

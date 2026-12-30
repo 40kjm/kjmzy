@@ -336,14 +336,25 @@ async function route(req, res, parsed) {
   if (method === 'POST' && pathname === '/api/admin/products') {
     db.requireAdmin(token);
     const d = db.get();
+    const cleanTheme = t => {
+      const out = {};
+      if (!t || typeof t !== 'object') return out;
+      for (const k of ['bg','panel','primary','accent','text','bubble']) {
+        const v = String(t[k] || '').trim();
+        if (v && v.length <= 32 && (/^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(v) ||
+          /^rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(\s*,\s*(0|1|0?\.\d+))?\s*\)$/i.test(v))) out[k] = v;
+      }
+      return out;
+    };
     if (body.action === 'create') {
       if (!body.id || !/^[a-z0-9_]{2,24}$/.test(body.id)) throw new HttpError(400, '商品 ID 需为小写字母/数字/下划线');
       if (d.products.some(p => p.id === body.id)) throw new HttpError(400, '商品 ID 已存在');
+      const th = cleanTheme(body.theme);
       const p = {
         id: body.id, name: String(body.name || body.id).slice(0, 30),
         price: Math.max(0, Math.floor(Number(body.price) || 0)),
         desc: String(body.desc || '').slice(0, 100), enabled: true,
-        theme: body.theme || d.products[0].theme
+        theme: Object.keys(th).length ? th : d.products[0].theme
       };
       d.products.push(p);
       db.save(); broadcastState();
@@ -363,11 +374,8 @@ async function route(req, res, parsed) {
       if (body.name !== undefined) p.name = String(body.name).slice(0, 30);
       if (body.desc !== undefined) p.desc = String(body.desc).slice(0, 100);
       if (body.enabled !== undefined) p.enabled = !!body.enabled;
-      if (body.theme && typeof body.theme === 'object') {
-        for (const k of ['bg', 'panel', 'primary', 'accent', 'text', 'bubble']) {
-          if (body.theme[k]) p.theme[k] = String(body.theme[k]).slice(0, 32);
-        }
-      }
+      const th = cleanTheme(body.theme);
+      if (Object.keys(th).length) p.theme = Object.assign({}, p.theme, th);
     }
     db.save(); broadcastState();
     return sendJson(res, 200, { products: d.products });

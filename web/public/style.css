@@ -21,6 +21,10 @@ html,body { margin:0; height:100%; font-family:"Microsoft YaHei UI","PingFang SC
 .hidden { display:none !important; }
 button,input,select { font:inherit; color:inherit; }
 input,select { outline:none; }
+/* 原生下拉弹层由系统绘制白底，强制深色文字，避免深色主题下看不清选项 */
+select option, select optgroup { background:#ffffff; color:#142238; }
+select option:checked, select option:hover { background:#1d6fe0; color:#ffffff; }
+select { color:var(--text); }
 input { border:1px solid var(--border); background:var(--input); border-radius:10px; padding:10px 12px; width:100%; transition:.2s; }
 input:focus { border-color:var(--accent); box-shadow:0 0 0 3px var(--glow); }
 .select { border:1px solid var(--border); background:var(--input); border-radius:9px; padding:5px 8px; }

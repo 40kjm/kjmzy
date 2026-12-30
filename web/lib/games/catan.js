@@ -51,13 +51,78 @@ function buildBoard() {
     return { id:i, q:c.q, r:c.r, cx, cy, terrain, res: TERRAIN_RES[terrain],
              num: terrain === 'desert' ? 0 : nums.pop(), vertices: vs };
   });
-  return { tiles, vertices: [...byId.values()], edges: [...edges.values()],
+  // 官方 9 座港口：4 座通用 3:1 + 5 座资源专属 2:1，均匀嵌在海岸边上
+  const vxy = new Map([...byId.values()].map(v => {
+    const [x, y] = v.key.split(',').map(n => n / 10);
+    return [v.id, { x, y }];
+  }));
+  const coast = [...edges.values()].filter(e => e.tiles.length === 1)
+    .sort((a, b) => {
+      const pa = vxy.get(a.a), pb = vxy.get(a.b), qa = vxy.get(b.a), qb = vxy.get(b.b);
+      return Math.atan2((pa.y + pb.y) / 2, (pa.x + pb.x) / 2) -
+             Math.atan2((qa.y + qb.y) / 2, (qa.x + qb.x) / 2);
+    });
+  const portTypes = shuffle(['generic','generic','generic','generic',...RES]);
+  const harbors = portTypes.map((type, i) => {
+    const e = coast[Math.floor(i * coast.length / portTypes.length)];
+    const a = vxy.get(e.a), b = vxy.get(e.b);
+    const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    const len = Math.hypot(mx, my) || 1;
+    return { id:i, type, res:type === 'generic' ? null : type,
+      ratio:type === 'generic' ? 3 : 2, edge:e.id, a:e.a, b:e.b,
+      mx, my, cx:mx + mx / len * 0.62, cy:my + my / len * 0.62 };
+  });
+  return { tiles, vertices: [...byId.values()], edges: [...edges.values()], harbors,
            robber: tiles.find(t => t.terrain === 'desert').id }; // 中心沙漠格
 }
 function canPay(res, cost) { return Object.entries(cost).every(([k,v]) => (res[k]||0) >= v); }
 function pay(res, cost) { for (const [k,v] of Object.entries(cost)) res[k] -= v; }
 function totalRes(res) { return RES.reduce((s,k) => s + (res[k]||0), 0); }
 function emptyRes() { return { wood:0, brick:0, wool:0, grain:0, ore:0 }; }
+function hasPort(room, username, port) {
+  return ownerAtVertex(room, port.a) === username || ownerAtVertex(room, port.b) === username;
+}
+// 银行/港口汇率：银行 4:1，通用港口 3:1，专属港口对应资源 2:1（官方同时占多港取最优）
+function bankRates(room, username) {
+  const rates = { generic:4, wood:4, brick:4, wool:4, grain:4, ore:4 };
+  for (const h of (room.game.board.harbors || [])) {
+    if (!hasPort(room, username, h)) continue;
+    rates[h.type] = Math.min(rates[h.type], h.ratio);
+  }
+  return rates;
+}
+function bankRatioFor(room, username, res) {
+  const r = bankRates(room, username);
+  return Math.min(r.generic, r[res] || 4);
+}
+function normBag(obj) {
+  const out = emptyRes();
+  if (!obj || typeof obj !== 'object') return out;
+  for (const k of RES) {
+    const n = Math.floor(Number(obj[k]) || 0);
+    if (n > 0 && n <= 50) out[k] = n;
+  }
+  return out;
+}
+function bagEmpty(b) { return RES.every(k => !(b[k] || 0)); }
+function bagTotal(b) { return RES.reduce((s, k) => s + (b[k] || 0), 0); }
+function canAffordBag(res, bag) { return RES.every(k => (res[k] || 0) >= (bag[k] || 0)); }
+function transferBag(fromRes, toRes, bag) {
+  for (const k of RES) { fromRes[k] -= (bag[k] || 0); toRes[k] = (toRes[k] || 0) + (bag[k] || 0); }
+}
+function aiTradeScore(p, receive, giveAway) {
+  // 越缺的资源估值越高，避免 AI 用稀缺资源换廉价资源
+  const val = k => {
+    const have = p.res[k] || 0;
+    return (1 / (1 + have * 0.7)) * (k === 'ore' && have < 3 ? 1.12 : 1);
+  };
+  let gain = 0, loss = 0;
+  for (const k of RES) {
+    gain += (receive[k] || 0) * val(k);
+    loss += (giveAway[k] || 0) * val(k);
+  }
+  return gain - loss * 1.06;
+}
 
 // ---------- 合法性查询（房间状态全部可 JSON 序列化，不用 Set） ----------
 function ownerAtVertex(room, vid) {
@@ -306,12 +371,14 @@ function buildSomething(room, p, type, target, log) {
 function drawDev(room, p, log) {
   const g = room.game;
   if (!canPay(p.res, COST.dev)) throw new Error('资源不足');
+  if (!g.devDeck || !g.devDeck.length) throw new Error('发展卡牌堆已抽完');
   pay(p.res, COST.dev);
-  const r = Math.random();
-  if (r < .55) { p.devCards.push('knight'); log(`${p.name} 抽到骑士卡（打出可移动强盗并计入最大军队）`); }
-  else if (r < .8) { p.vpCards++; log(`${p.name} 抽到积分卡（+1 分）`); }
-  else if (r < .92) { p.devCards.push('road'); log(`${p.name} 抽到修路卡（可免费铺 2 条路）`); }
-  else { const k = RES[Math.floor(Math.random()*5)]; p.res[k] += 2; log(`${p.name} 抽到丰收卡（+2 ${RES_CN[k]}）`); }
+  const card = g.devDeck.pop();
+  if (card === 'vp') { p.vpCards++; log(`${p.name} 抽到积分卡（+1 分，隐藏至胜利）`); }
+  else if (card === 'knight') { p.devCards.push('knight'); log(`${p.name} 抽到骑士卡（打出可移动强盗并计入最大军队）`); }
+  else if (card === 'road') { p.devCards.push('road'); log(`${p.name} 抽到修路卡（可免费铺 2 条路）`); }
+  else if (card === 'plenty') { p.devCards.push('plenty'); log(`${p.name} 抽到丰收卡（打出可从银行任选 2 份资源）`); }
+  else if (card === 'monopoly') { p.devCards.push('monopoly'); log(`${p.name} 抽到垄断卡（打出可指定一种资源，收走其他玩家全部该资源）`); }
   updateAwards(room, log);
   checkWin(room, log);
 }
@@ -338,6 +405,84 @@ function playRoadCard(room, p, log) {
   g.devPlayedRound = g.round;
   g.freeRoads = (g.freeRoads || 0) + 2;
   log(`${p.name} 打出修路卡（可免费铺 2 条路）`);
+}
+function playPlentyCard(room, p, picks, log) {
+  const g = room.game;
+  if (!p.devCards.includes('plenty')) throw new Error('没有丰收卡');
+  if (g.devPlayedRound === g.round) throw new Error('每回合只能打出 1 张发展卡');
+  if (p.devBoughtRound === g.round) throw new Error('刚抽到的发展卡本回合不能打出');
+  const arr = (Array.isArray(picks) && picks.length === 2) ? picks.slice(0, 2)
+    : (RES.includes(picks) ? [picks, picks]
+      : Array(2).fill(RES.slice().sort((a,b) => (p.res[a]||0) - (p.res[b]||0))[0]));
+  if (arr.some(k => !RES.includes(k))) throw new Error('丰收卡需选择 2 份资源');
+  p.devCards.splice(p.devCards.indexOf('plenty'), 1);
+  g.devPlayedRound = g.round;
+  for (const k of arr) p.res[k] = (p.res[k] || 0) + 1;
+  log(`${p.name} 打出丰收卡，从银行获得 ${RES_CN[arr[0]]}、${RES_CN[arr[1]]}`);
+  checkWin(room, log);
+}
+function playMonopolyCard(room, p, res, log) {
+  const g = room.game;
+  if (!p.devCards.includes('monopoly')) throw new Error('没有垄断卡');
+  if (g.devPlayedRound === g.round) throw new Error('每回合只能打出 1 张发展卡');
+  if (p.devBoughtRound === g.round) throw new Error('刚抽到的发展卡本回合不能打出');
+  if (!RES.includes(res)) {
+    res = RES.slice().sort((a,b) =>
+      room.players.reduce((s,q) => s + (q.username === p.username ? 0 : (q.res[b]||0)), 0) -
+      room.players.reduce((s,q) => s + (q.username === p.username ? 0 : (q.res[a]||0)), 0))[0];
+  }
+  p.devCards.splice(p.devCards.indexOf('monopoly'), 1);
+  g.devPlayedRound = g.round;
+  let total = 0;
+  for (const q of room.players) if (q.username !== p.username) { total += q.res[res] || 0; q.res[res] = 0; }
+  p.res[res] = (p.res[res] || 0) + total;
+  log(`${p.name} 打出垄断卡，收走其他玩家全部 ${RES_CN[res]}（共 ${total} 份）`);
+  checkWin(room, log);
+}
+function bagText(b) {
+  return RES.filter(k => (b[k] || 0) > 0).map(k => `${RES_ICON[k]}${b[k]}${RES_CN[k]}`).join('+') || '无';
+}
+function proposeTrade(room, p, action, log) {
+  const g = room.game;
+  if (g.trade) throw new Error('已有待处理交易，请先回应或撤回');
+  const give = normBag(action.give), want = normBag(action.want);
+  if (bagEmpty(give) || bagEmpty(want)) throw new Error('交易双方都需提供至少 1 份资源');
+  if (!canAffordBag(p.res, give)) throw new Error('你没有足够的资源提出该交易');
+  const to = action.to === 'ALL' ? 'ALL' : String(action.to || '');
+  if (to !== 'ALL' && (!room.players.some(q => q.username === to) || to === p.username)) {
+    throw new Error('交易对象不合法');
+  }
+  g.trade = { id:++g.tradeSeq, from:p.username, to, give, want, declined:[] };
+  log(`${p.name} 提议交易：给出 ${bagText(give)}，换取 ${bagText(want)}（${to === 'ALL' ? '向全体' : to}）`);
+}
+function respondTrade(room, p, accept, log) {
+  const g = room.game, tr = g.trade;
+  if (!tr) throw new Error('当前没有待处理交易');
+  const from = room.players.find(q => q.username === tr.from);
+  if (tr.from === p.username) throw new Error('提议者不能响应自己的交易');
+  if (tr.to !== 'ALL' && tr.to !== p.username) throw new Error('该交易不是发给你的');
+  if ((tr.declined || []).includes(p.username)) throw new Error('你已经拒绝过该交易');
+  if (!accept) {
+    tr.declined = (tr.declined || []).concat([p.username]);
+    log(`${p.name} 拒绝了 ${from ? from.name : tr.from} 的交易提议`);
+    const others = room.players.filter(q => q.username !== tr.from);
+    if (tr.to !== 'ALL' || others.every(q => tr.declined.includes(q.username))) g.trade = null;
+    return;
+  }
+  if (!from || !canAffordBag(from.res, tr.give)) throw new Error('提议者资源已不足，交易失效');
+  if (!canAffordBag(p.res, tr.want)) throw new Error('你的资源不足，无法接受交易');
+  transferBag(from.res, p.res, tr.give);
+  transferBag(p.res, from.res, tr.want);
+  log(`🤝 ${from.name} 与 ${p.name} 达成交易：${bagText(tr.give)} ⇄ ${bagText(tr.want)}`);
+  g.trade = null;
+  updateAwards(room, log);
+  checkWin(room, log);
+}
+function cancelTrade(room, p, log) {
+  const g = room.game;
+  if (!g.trade || g.trade.from !== p.username) throw new Error('没有可撤回的交易');
+  log(`${p.name} 撤回了交易提议`);
+  g.trade = null;
 }
 
 // ---------- 单一 AI 决策：由 runBots 统一驱动，act 内不递归调用 AI ----------
@@ -404,12 +549,29 @@ function botAction(room, p, log) {
       return { type:'play_dev', card:'knight' };
     if (p.devCards.includes('road') && (g.freeRoads || 0) === 0 && roadE.length && g.devPlayedRound !== g.round && p.devBoughtRound !== g.round)
       return { type:'play_dev', card:'road' };
+    if (p.devCards.includes('plenty') && g.devPlayedRound !== g.round && p.devBoughtRound !== g.round) {
+      const scarce = RES.slice().sort((a,b) => (p.res[a]||0) - (p.res[b]||0))[0];
+      return { type:'play_dev', card:'plenty', picks:[scarce, scarce] };
+    }
+    if (p.devCards.includes('monopoly') && g.devPlayedRound !== g.round && p.devBoughtRound !== g.round) {
+      const target = RES.slice().sort((a,b) =>
+        room.players.reduce((s,q) => s + (q.res[b]||0), 0) - room.players.reduce((s,q) => s + (q.res[a]||0), 0))[0];
+      return { type:'play_dev', card:'monopoly', give:target };
+    }
     if ((g.freeRoads || 0) > 0 && roadE.length) return { type:'build', building:'road', edge:roadE[0] };
     if (canPay(p.res, COST.dev)) return { type:'buy_dev' };
     if (canPay(p.res, COST.road) && roadE.length && Math.random() < .55) return { type:'build', building:'road', edge:roadE[0] };
     const want = RES.slice().sort((a,b) => (p.res[a]||0) - (p.res[b]||0))[0];
-    const give = RES.find(k => k !== want && (p.res[k]||0) >= 4);
+    const give = RES.find(k => k !== want && (p.res[k]||0) >= bankRatioFor(room, p.username, k));
     if (give) return { type:'bank_trade', give, want };
+    // AI 每回合最多主动提议一次玩家间交易，用富余资源换稀缺资源
+    if (g.botTradeRound !== g.round && !g.trade) {
+      g.botTradeRound = g.round;
+      const surplus = RES.slice().sort((a,b) => (p.res[b]||0) - (p.res[a]||0))
+        .find(k => k !== want && (p.res[k]||0) >= 2);
+      const target = surplus && room.players.find(q => q.username !== p.username && (q.res[want]||0) > 0);
+      if (target) return { type:'propose_trade', to:target.username, give:{ [surplus]:1 }, want:{ [want]:1 } };
+    }
     return { type:'end' };
   }
   return null;
@@ -423,6 +585,9 @@ function setup(room, log) {
     setupStep: 0, lastSetupVertex: null,
     longestRoadOwner:null, longestRoadLen:4, largestArmyOwner:null, largestArmyN:2,
     robberVictims: [], discardQueue: [], freeRoads: 0, devPlayedRound: null,
+    devDeck: shuffle([...Array(14).fill('knight'), ...Array(5).fill('vp'),
+      ...Array(2).fill('road'), ...Array(2).fill('plenty'), ...Array(2).fill('monopoly')]),
+    trade: null, tradeSeq: 0, botTradeRound: -1,
     buildings: { settlements: [], cities: [], roads: [] }
   };
   room.players.forEach(p => {
@@ -468,6 +633,15 @@ function placeSetupRoad(room, p, eid, log) {
 function act(room, username, action, log) {
   const g = room.game;
   const idx = room.players.findIndex(p => p.username === username);
+  // 玩家间交易允许非当前回合的被提议者回应（无需等待轮到自己）
+  if (g.phase === 'main' && g.trade && idx >= 0) {
+    const tr = g.trade;
+    if (action.type === 'cancel_trade' && tr.from === username) { cancelTrade(room, room.players[idx], log); return; }
+    if ((action.type === 'accept_trade' || action.type === 'reject_trade') && tr.from !== username) {
+      respondTrade(room, room.players[idx], action.type === 'accept_trade', log);
+      return;
+    }
+  }
   if (g.phase === 'discard') {
     if (action.type !== 'discard') throw new Error('请先弃掉一半手牌');
     discardOne(room, username, action.give, log);
@@ -507,10 +681,16 @@ function act(room, username, action, log) {
     const target = t === 'road' ? action.edge : action.vertex;
     if (target === undefined || target === null) throw new Error('请在地图上选择建造位置');
     buildSomething(room, p, t, target, log);
+  } else if (action.type === 'propose_trade') {
+    proposeTrade(room, p, action, log);
   } else if (action.type === 'bank_trade') {
     const give = action.give, want = action.want;
-    if (!RES.includes(give) || !RES.includes(want) || give === want || (p.res[give]||0) < 4) throw new Error('银行交易需 4 份同种资源');
-    p.res[give] -= 4; p.res[want] += 1; log(`${p.name} 银行 4:1：4 ${RES_CN[give]} → 1 ${RES_CN[want]}`);
+    const ratio = bankRatioFor(room, p.username, give);
+    if (!RES.includes(give) || !RES.includes(want) || give === want || (p.res[give]||0) < ratio) {
+      throw new Error(`银行/港口交易需 ${ratio} 份同种资源`);
+    }
+    p.res[give] -= ratio; p.res[want] = (p.res[want] || 0) + 1;
+    log(`${p.name} ${ratio}:1 交易：${ratio} ${RES_CN[give]} → 1 ${RES_CN[want]}`);
   } else if (action.type === 'buy_dev') {
     drawDev(room, p, log);
     p.devBoughtRound = g.round;
@@ -518,8 +698,13 @@ function act(room, username, action, log) {
     playKnight(room, p, log);
   } else if (action.type === 'play_dev' && action.card === 'road') {
     playRoadCard(room, p, log);
+  } else if (action.type === 'play_dev' && action.card === 'plenty') {
+    playPlentyCard(room, p, action.picks, log);
+  } else if (action.type === 'play_dev' && action.card === 'monopoly') {
+    playMonopolyCard(room, p, action.give, log);
   } else if (action.type === 'end') {
     if (checkWin(room, log)) return;
+    g.trade = null;
     room.state.turn = (idx + 1) % room.players.length;
     if (room.state.turn === 0) g.round++;
     g.phase = 'roll';
@@ -533,6 +718,17 @@ function runBots(room, log) {
   for (let i = 0; i < 300 && room.status === 'playing'; ++i) {
     const g = room.game;
     let p;
+    if (g.phase === 'main' && g.trade) {
+      const tr = g.trade;
+      const cands = room.players.filter(q => q.username !== tr.from &&
+        !(tr.declined || []).includes(q.username) && (tr.to === 'ALL' || q.username === tr.to));
+      if (!cands.length) { g.trade = null; continue; }
+      if (cands.some(q => !q.isBot)) break; // 等待真人决定接受或拒绝
+      p = cands[0];
+      const ok = aiTradeScore(p, tr.give, tr.want) >= 0 && canAffordBag(p.res, tr.want);
+      act(room, p.username, { type: ok ? 'accept_trade' : 'reject_trade' }, log);
+      continue;
+    }
     if (g.phase === 'discard') {
       const q = (g.discardQueue || [])[0];
       p = q && room.players.find(x => x.username === q.username);
@@ -557,11 +753,23 @@ function view(room, username) {
     g.longestRoadOwner ? `🛣️ 最长道路：${g.longestRoadOwner}（+2）` : '',
     g.largestArmyOwner ? `⚔️ 最大军队：${g.largestArmyOwner}（+2）` : '',
     (g.freeRoads || 0) > 0 ? `🃏 修路卡剩余免费道路：${g.freeRoads} 条` : '',
-    p && p.devCards.length ? `你的发展卡：${p.devCards.map(c => ({knight:'骑士',road:'修路'}[c]||c)).join('、')}` : '',
+    `⚓ 港口汇率：${(() => { const r = bankRates(room, username); const s = RES.filter(k => r[k] < 4).map(k => `${RES_CN[k]} ${r[k]}:1`); return s.length ? s.join('、') + (r.generic < 4 ? '、通用 ' + r.generic + ':1' : '') : '暂无港口，银行 4:1'; })()} · 发展卡余 ${(g.devDeck || []).length} 张`,
+    p && p.devCards.length ? `你的发展卡：${p.devCards.map(c => ({knight:'骑士',road:'修路',plenty:'丰收',monopoly:'垄断'}[c]||c)).join('、')}` : '',
     '胜利条件：10 分 · 道路🪵🧱 / 村落🪵🧱🐑🌾 / 城市🌾🌾⛏️⛏️⛏️ / 发展卡🐑🌾⛏️'
   ].filter(Boolean);
   const buttons = [];
   const valid = { setupVertices:[], setupEdges:[], robberTiles:[], roads:[], settlements:[], cities:[] };
+  // 玩家间交易：提议者撤回、被提议者接受/拒绝（被提议者无需轮到自己）
+  if (g.phase === 'main' && g.trade && room.status === 'playing') {
+    const tr = g.trade, from = room.players.find(q => q.username === tr.from);
+    lines.push(`🤝 交易提议：${from ? from.name : tr.from} 给出 ${bagText(tr.give)} 换取 ${bagText(tr.want)}` +
+      `${tr.to === 'ALL' ? '（向全体）' : '（指定 ' + tr.to + '）'}`);
+    if (tr.from === username) buttons.push({ label:'↩️ 撤回交易提议', action:{type:'cancel_trade'}, enabled:true });
+    else if ((tr.to === 'ALL' || tr.to === username) && !(tr.declined || []).includes(username)) {
+      buttons.push({ label:'✅ 接受交易', action:{type:'accept_trade'}, enabled:true });
+      buttons.push({ label:'❌ 拒绝交易', action:{type:'reject_trade'}, enabled:true });
+    }
+  }
   const dq = (g.discardQueue || [])[0];
   if (dq && dq.username === username && room.status === 'playing') {
     lines.push(`👉 你手牌超 7 张，还需弃掉 ${dq.left} 张`);
@@ -604,9 +812,18 @@ function view(room, username) {
         buttons.push({ label:'🃏 打出修路卡（免费 2 条路）', action:{type:'play_dev',card:'road'}, enabled:true });
       if (p.devCards.includes('knight') && g.devPlayedRound !== g.round && p.devBoughtRound !== g.round)
         buttons.push({ label:'⚔️ 打出骑士卡（移强盗）', action:{type:'play_dev',card:'knight'}, enabled:true });
+      if (p.devCards.includes('plenty') && g.devPlayedRound !== g.round && p.devBoughtRound !== g.round)
+        buttons.push({ label:'🎁 打出丰收卡（任选 2 份）', action:{type:'play_dev',card:'plenty'}, enabled:true });
+      if (p.devCards.includes('monopoly') && g.devPlayedRound !== g.round && p.devBoughtRound !== g.round)
+        buttons.push({ label:'👑 打出垄断卡（指定资源）', action:{type:'play_dev',card:'monopoly'}, enabled:true });
       const want = RES.slice().sort((a,b) => (p.res[a]||0)-(p.res[b]||0))[0];
-      const give = RES.find(k => k !== want && (p.res[k]||0) >= 4);
-      if (give) buttons.push({ label:`🔄 4${RES_CN[give]}换1${RES_CN[want]}`, action:{type:'bank_trade',give,want}, enabled:true });
+      const rates = bankRates(room, p.username);
+      for (const k of RES) {
+        const ratio = Math.min(rates.generic, rates[k] || 4);
+        if (k !== want && (p.res[k]||0) >= ratio) {
+          buttons.push({ label:`🔄 ${ratio}${RES_CN[k]}换1${RES_CN[want]}`, action:{type:'bank_trade',give:k,want}, enabled:true });
+        }
+      }
       buttons.push({ label:'✅ 结束回合', action:{type:'end'}, enabled:true });
     }
   }
@@ -614,11 +831,25 @@ function view(room, username) {
     uiSpec: { title:'卡坦岛 · 拓荒', lines, buttons },
     visual: { game:'catan', board:g.board, buildings:g.buildings, lastRoll:g.lastRoll,
       myRes:p ? p.res : null, myDev:p ? p.devCards : [], turn:room.state.turn,
-      phase:g.phase, setupStep:g.setupStep, valid, result:g.result || null }
+      phase:g.phase, setupStep:g.setupStep, valid, result:g.result || null,
+      harbors:g.board.harbors || [], bankRates:p ? bankRates(room, p.username) : null,
+      trade:g.trade || null, devDeckLeft:(g.devDeck || []).length,
+      myTurn:!!myTurn && room.status === 'playing',
+      canTrade:!!myTurn && g.phase === 'main' && room.status === 'playing' }
   };
 }
 function timeoutMove(room) {
   const g = room.game;
+  if (g.phase === 'main' && g.trade) {
+    const tr = g.trade;
+    const cands = room.players.filter(q => q.username !== tr.from &&
+      !(tr.declined || []).includes(q.username) && (tr.to === 'ALL' || q.username === tr.to));
+    if (cands.length) {
+      const p = cands[0];
+      const ok = aiTradeScore(p, tr.give, tr.want) >= 0 && canAffordBag(p.res, tr.want);
+      return { by:p.username, type: ok ? 'accept_trade' : 'reject_trade' };
+    }
+  }
   let p = g.phase === 'discard' ? room.players.find(q => q.username === (g.discardQueue || [])[0]?.username)
     : room.players[room.state.turn];
   if (!p) return null;
@@ -626,4 +857,5 @@ function timeoutMove(room) {
   return mv ? Object.assign({ by:p.username }, mv) : null;
 }
 module.exports = { id:'catan', minPlayers:2, maxPlayers:4, setup, act, view, runBots, timeoutMove,
-  RES_CN, RES_ICON, TERRAIN_ICON, COST, validVertices, validEdges, vpOf, longestPath };
+  RES_CN, RES_ICON, TERRAIN_ICON, COST, validVertices, validEdges, vpOf, longestPath,
+  bankRates, bankRatioFor, normBag, bagTotal };

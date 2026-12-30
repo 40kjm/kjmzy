@@ -196,3 +196,87 @@
 .turn-timer { font-size:12px; font-weight:700; color:var(--accent); padding:4px 9px;
   border:1px solid rgba(255,255,255,.18); border-radius:99px; background:rgba(0,0,0,.25); }
 .turn-timer.urgent { color:#ff7b8a; border-color:rgba(255,123,138,.6); animation:targetPulse .8s infinite; }
+
+/* ---------- 山河沙盘式自由交互：整屏画布 + 侧边小按钮弹出 + 顶栏可收起 ---------- */
+.top-peek-btn { position:fixed; top:8px; left:10px; z-index:70; padding:5px 11px; border-radius:10px;
+  background:var(--panel-solid); border:1px solid var(--border); color:var(--accent); cursor:pointer;
+  font-size:11px; font-weight:700; box-shadow:0 6px 20px rgba(0,0,0,.4); }
+.top-peek-btn:hover { border-color:var(--accent); }
+
+/* 顶栏沉浸模式：靠近顶部弹出或点按钮弹出，设置里可切常驻 */
+body.immersive .topbar { transition:transform .26s ease, opacity .26s ease; z-index:60; }
+body.immersive[data-topbar="hover"] .topbar,
+body.immersive[data-topbar="button"] .topbar { transform:translateY(-100%); opacity:0; pointer-events:none; }
+body.immersive.top-hover .topbar { transform:none; opacity:1; pointer-events:auto; }
+body.immersive[data-topbar="hover"]::before,
+body.immersive-embed[data-topbar="hover"]::before { content:""; position:fixed; left:0; right:0; top:0; height:16px; z-index:59; }
+
+.lobby-view.in-game { grid-template-columns:1fr; }
+.lobby-view.in-game .col-left, .lobby-view.in-game .col-right { display:none !important; }
+.lobby-view.in-game .col-mid { position:relative; overflow:hidden; display:flex; flex-direction:column; padding:0; }
+.lobby-view.in-game .stage-head, .lobby-view.in-game .stage-body,
+.lobby-view.in-game .stage-actions, .lobby-view.in-game .room-bar { display:none !important; }
+.lobby-view.in-game .board-viewport { flex:1 1 0; min-height:0; position:relative; overflow:hidden; }
+.lobby-view.in-game .visual-stage { flex:1 1 0; height:100%; border:0 !important; border-radius:0 !important;
+  box-shadow:none !important; background:transparent !important; }
+.board-viewport.dragging { cursor:grabbing !important; }
+.board-viewport .board-svg { transform-origin:center center; will-change:transform; transition:transform .08s linear; }
+.board-viewport.dragging .board-svg { transition:none; }
+
+/* 地图缩放控件与悬停详情 */
+.map-hud { position:absolute; right:96px; top:8px; z-index:22; display:flex; gap:5px; }
+.map-hud .mini-btn { width:30px; height:30px; padding:0; font-size:15px; background:rgba(9,18,34,.78); color:var(--text); }
+.board-tip { position:absolute; z-index:40; pointer-events:none; max-width:260px; padding:7px 10px; border-radius:9px;
+  font-size:11px; line-height:1.65; background:rgba(8,16,30,.94); border:1px solid var(--accent);
+  box-shadow:0 8px 24px rgba(0,0,0,.45); color:var(--text); }
+
+/* 侧边小图标栏：平时只占 52px，点开才弹出面板 */
+.side-rail { position:absolute; right:10px; top:50%; transform:translateY(-50%); z-index:24;
+  display:flex; flex-direction:column; gap:6px; }
+.rail-btn { width:50px; padding:6px 2px; border-radius:12px; cursor:pointer; display:flex; flex-direction:column;
+  align-items:center; gap:2px; font-size:17px; line-height:1; color:var(--text);
+  background:rgba(10,20,38,.82); border:1px solid var(--border); backdrop-filter:blur(10px); transition:.16s; }
+.rail-btn span { font-size:9px; opacity:.82; }
+.rail-btn:hover, .rail-btn.active { border-color:var(--accent); box-shadow:0 0 16px var(--glow); transform:translateX(-3px); }
+.rail-btn.rail-exit { border-color:rgba(255,123,138,.45); }
+
+.side-popover { position:absolute; right:70px; top:50%; transform:translateY(-50%); z-index:26;
+  width:330px; max-width:calc(100% - 90px); max-height:calc(100% - 24px); display:flex; flex-direction:column;
+  background:var(--panel-solid); border:1px solid var(--border); border-radius:14px;
+  box-shadow:0 18px 46px rgba(0,0,0,.5); animation:skinIn .2s ease-out; }
+.pop-head { flex:none; display:flex; align-items:center; justify-content:space-between; padding:9px 12px;
+  border-bottom:1px solid var(--border); font-size:13px; color:var(--accent); }
+.pop-body { padding:10px 12px; overflow:auto; font-size:12px; line-height:1.7; }
+.pop-body .stage-actions { display:flex; flex-direction:column; gap:6px; margin-top:8px; }
+.pop-body .btn { width:100%; text-align:left; font-size:12px; padding:7px 10px; }
+.pop-body .section-title { margin:10px 0 6px; }
+.trade-bag { display:flex; gap:6px; flex-wrap:wrap; margin:5px 0; }
+.trade-bag .res-step { display:flex; align-items:center; gap:4px; padding:3px 6px; border-radius:8px;
+  border:1px solid var(--border); background:var(--input); font-size:11px; }
+.trade-bag .res-step button { width:20px; height:20px; border:0; border-radius:5px; cursor:pointer;
+  background:var(--primary); color:#fff; font-weight:800; }
+.trade-bag .res-step b { min-width:16px; text-align:center; }
+
+/* 对局态聊天浮窗 + 退出靠左下，均不挤占地图 */
+.lobby-view.in-game .leave-bar { display:flex !important; position:absolute; left:12px; bottom:12px;
+  z-index:24; margin:0; padding:0; }
+.lobby-view.in-game .leave-bar .btn { font-size:11px; padding:6px 10px; background:rgba(10,20,38,.85); }
+.lobby-view.in-game #chat-dock { display:flex !important; position:fixed; right:70px; bottom:14px;
+  width:280px; height:220px; z-index:23; flex-direction:column; border-radius:14px;
+  background:var(--panel-solid); box-shadow:0 14px 40px rgba(0,0,0,.5); }
+.lobby-view.in-game #chat-dock.collapsed { height:38px; overflow:hidden; }
+.lobby-view.in-game #chat-target { display:none; }
+
+/* 内嵌原版网页：顶栏可收起，iframe 占满全屏 */
+.shanhe-view { position:relative; }
+body.immersive-embed[data-topbar="hover"] .shanhe-bar,
+body.immersive-embed[data-topbar="button"] .shanhe-bar { position:fixed; left:10px; right:10px; top:8px; z-index:65;
+  transform:translateY(-140%); opacity:0; pointer-events:none; transition:transform .25s, opacity .25s; }
+body.immersive-embed.top-hover .shanhe-bar { transform:none; opacity:1; pointer-events:auto; }
+body.immersive-embed .shanhe-view { position:fixed; inset:0; z-index:1; background:var(--bg); }
+body.immersive-embed #shanhe-frame { flex:1 1 0; height:100%; margin:0; border:0; border-radius:0; }
+.shanhe-view .embed-loading { position:fixed; inset:0; z-index:20; display:grid; place-items:center;
+  background:rgba(7,13,26,.86); backdrop-filter:blur(6px); }
+.stage-hint { white-space:pre-line; font-size:11px; color:var(--muted); line-height:1.7; margin-bottom:8px; }
+/* 对局时物资改由侧边「🎒物资」浮层查看，底栏留给退出与聊天浮窗 */
+.lobby-view.in-game .visual-stage.gskin-catan .catan-res { display:none !important; }

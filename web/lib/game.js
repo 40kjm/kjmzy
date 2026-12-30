@@ -16,7 +16,7 @@ const GAMES = [
   { id:'dou_dizhu', name:'斗地主', minPlayers:3, maxPlayers:3, status:'ready', icon:'🃏',
     desc:'经典三人竞技：叫分抢地主、炸弹王炸、服务端 AI 会自动算牌出牌' },
   { id:'catan', name:'卡坦岛', minPlayers:2, maxPlayers:4, status:'ready', icon:'🏝️',
-    desc:'19 格六边形岛屿：掷骰收资源、铺路建村落升城市、强盗与最长道路' },
+    desc:'19 格六边形岛屿：九港 3:1/2:1、玩家自由交易、掷骰收资源、强盗与最长道路' },
   { id:'ticket_to_ride', name:'车票之旅', minPlayers:2, maxPlayers:5, status:'ready', icon:'🚂',
     desc:'北美铁路图：收集车厢卡、占领线路、完成目标卡、争夺最长连续路线' },
   { id:'avalon', name:'阿瓦隆', minPlayers:5, maxPlayers:10, status:'ready', icon:'🗡️',
@@ -39,8 +39,8 @@ const GAMES = [
     icon:'🏛️', desc:'开源中国五千年 4X 策略：标准中国六角舆图、夏/战国/唐/明四大剧本与 AI 对手',
     guide:'chinaciv_guide', netLabel:'4X 策略沙盘 · 人机对战', netMode:'solo' },
   { id:'slg_three', name:'三国 SLG · 跨网沙盘', minPlayers:1, maxPlayers:1, status:'ready', external:'https://slg.yuntianyou.cc/',
-    icon:'⚔️', desc:'全服实时三国沙盘：51 座历史名城、联盟国战、服务器权威中转，不同网络可直接同玩',
-    guide:'slg_guide', netLabel:'跨网沙盘 · 服务器中转联机', netMode:'server' }
+    icon:'⚔️', desc:'全服实时三国沙盘：51 座历史名城、联盟国战、服务器权威中转；原站登录需在独立窗口完成',
+    guide:'slg_guide', netLabel:'独立窗口 · 服务器中转跨网', netMode:'server', externalMode:'newtab' }
 ];
 
 let emit = () => {};

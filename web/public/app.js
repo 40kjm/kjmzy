@@ -10,7 +10,10 @@ const S = {
   voiceOn: false, voiceMuted: false, audio: null, micStream: null, node: null,
   adminTab: 'users', codesTab: 'use', modal: '',
   tutorial: false, selectedCards: [], catanBuild: '', avTeam: [], hintIdx: 0,
-  externalGame: null, netCheck: null
+  externalGame: null, netCheck: null,
+  sidePanel: '', topbarMode: localStorage.getItem('techmeow_topbar_mode') || 'hover',
+  mapCam: { scale:1, tx:0, ty:0 }, tradeDraft: { give:{}, want:{}, to:'ALL' },
+  boardReady: false, actHome: null
 };
 
 function toast(msg) {
@@ -50,14 +53,112 @@ async function api(method, path, body) {
   return data;
 }
 
-// ---------- 皮肤与主题（Gandi 风格多主题实时换装） ----------
+// ---------- 皮肤与主题（支持管理员自定义配色即时生效） ----------
 const SKIN_THEME = { default:'space', neon:'neon', sakura:'sakura', ocean:'ocean', gold:'gold' };
+const THEME_VARS = ['bg','panel','primary','accent','text','bubble'];
+function validCssColor(v) {
+  return /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(String(v || '')) ||
+         /^rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(\s*,\s*(0|1|0?\.\d+))?\s*\)$/i.test(String(v || ''));
+}
+function applyCustomTheme(t) {
+  let st = $('custom-skin-style');
+  if (!st) { st = document.createElement('style'); st.id = 'custom-skin-style'; document.head.appendChild(st); }
+  const decl = THEME_VARS.filter(k => t[k] && validCssColor(t[k])).map(k => `--${k}:${t[k]};`);
+  if (t.bg && validCssColor(t.bg)) decl.push(`--bg2:${t.bg};`);
+  if (t.panel && validCssColor(t.panel)) decl.push(`--panel-solid:${t.panel};`);
+  if (t.primary && validCssColor(t.primary)) decl.push(`--glow:${t.primary}55;`);
+  if (t.accent && validCssColor(t.accent)) decl.push(`--border:${t.accent}55;`);
+  st.textContent = decl.length ? `body[data-theme="custom"] { ${decl.join(' ')} }` : '';
+}
 function applySkin() {
   const owned = S.user && S.user.skin;
-  const theme = localStorage.getItem('techmeow_theme') || SKIN_THEME[owned] || 'space';
-  document.body.dataset.theme = theme;
+  const manual = localStorage.getItem('techmeow_theme');
+  const prod = (S.products || []).find(p => p.id === owned);
+  if (manual) document.body.dataset.theme = manual;
+  else if (prod && prod.theme && Object.keys(prod.theme).length) {
+    applyCustomTheme(prod.theme);
+    document.body.dataset.theme = 'custom';
+  } else document.body.dataset.theme = SKIN_THEME[owned] || 'space';
   const sel = $('theme-select');
-  if (sel) sel.value = theme;
+  if (sel) sel.value = ['space','neon','sakura','ocean','gold','light'].includes(document.body.dataset.theme)
+    ? document.body.dataset.theme : 'space';
+}
+
+// ---------- 沙盘式沉浸布局：顶栏自动收起 / 侧栏弹出 / 拖拽缩放 ----------
+function applyLayoutMode() {
+  const inGame = !!($('view-lobby') && !$('view-lobby').classList.contains('hidden') &&
+    $('view-lobby').classList.contains('in-game'));
+  const inEmbed = !!($('view-shanhe') && !$('view-shanhe').classList.contains('hidden'));
+  document.body.dataset.topbar = S.topbarMode;
+  document.body.classList.toggle('immersive', inGame);
+  document.body.classList.toggle('immersive-embed', inEmbed);
+  $('top-peek-btn').classList.toggle('hidden', !(inGame && S.topbarMode === 'button'));
+  $('embed-peek-btn').classList.toggle('hidden', !(inEmbed && S.topbarMode === 'button'));
+  $('side-rail').classList.toggle('hidden', !inGame);
+  $('map-hud').classList.toggle('hidden', !inGame);
+  if (S.topbarMode === 'always') document.body.classList.add('top-hover');
+  else if (!inGame && !inEmbed) document.body.classList.remove('top-hover');
+}
+function setTopbarMode(mode) {
+  S.topbarMode = ['hover','button','always'].includes(mode) ? mode : 'hover';
+  localStorage.setItem('techmeow_topbar_mode', S.topbarMode);
+  document.body.classList.remove('top-hover');
+  applyLayoutMode();
+}
+function applyMapTransform() {
+  const svg = $('visual-stage') && $('visual-stage').querySelector('svg.board-svg');
+  if (!svg) return;
+  const c = S.mapCam;
+  svg.style.transform = `translate(${c.tx}px,${c.ty}px) scale(${c.scale})`;
+}
+function mapZoom(delta) {
+  S.mapCam.scale = Math.max(0.6, Math.min(3, +(S.mapCam.scale + delta).toFixed(2)));
+  applyMapTransform();
+}
+function mapReset() { S.mapCam = { scale:1, tx:0, ty:0 }; applyMapTransform(); }
+function initBoardViewport() {
+  if (S.boardReady) return;
+  S.boardReady = true;
+  const vp = $('board-viewport'), tip = $('board-tip');
+  let drag = null;
+  vp.addEventListener('contextmenu', e => { if (document.body.classList.contains('immersive')) e.preventDefault(); });
+  vp.addEventListener('wheel', e => {
+    if (!document.body.classList.contains('immersive')) return;
+    if (!vp.querySelector('svg.board-svg')) return;
+    e.preventDefault();
+    mapZoom(e.deltaY < 0 ? 0.12 : -0.12);
+  }, { passive:false });
+  vp.addEventListener('pointerdown', e => {
+    if (!document.body.classList.contains('immersive')) return;
+    const onTarget = e.target.closest('[data-catan],[data-ttr-route],[data-dd-card],[data-tip]');
+    if (e.button === 0 && onTarget) return;
+    drag = { x:e.clientX, y:e.clientY, tx:S.mapCam.tx, ty:S.mapCam.ty };
+    vp.classList.add('dragging');
+    try { vp.setPointerCapture(e.pointerId); } catch (_) {}
+  });
+  vp.addEventListener('pointermove', e => {
+    if (drag) {
+      S.mapCam.tx = drag.tx + e.clientX - drag.x;
+      S.mapCam.ty = drag.ty + e.clientY - drag.y;
+      applyMapTransform();
+    }
+    const t = e.target.closest('[data-tip]');
+    if (t && t.dataset.tip) {
+      tip.textContent = t.dataset.tip;
+      tip.classList.remove('hidden');
+      const r = vp.getBoundingClientRect();
+      tip.style.left = Math.min(r.width - 265, Math.max(8, e.clientX - r.left + 14)) + 'px';
+      tip.style.top = Math.min(r.height - 70, Math.max(8, e.clientY - r.top - 12)) + 'px';
+    } else tip.classList.add('hidden');
+  });
+  const endDrag = () => { drag = null; vp.classList.remove('dragging'); };
+  vp.addEventListener('pointerup', endDrag);
+  vp.addEventListener('pointercancel', endDrag);
+  vp.addEventListener('pointerleave', () => { tip.classList.add('hidden'); endDrag(); });
+  vp.addEventListener('dblclick', () => { if (document.body.classList.contains('immersive')) mapReset(); });
+  $('map-zoom-in').onclick = () => mapZoom(0.15);
+  $('map-zoom-out').onclick = () => mapZoom(-0.15);
+  $('map-reset').onclick = mapReset;
 }
 
 // ---------- 登录状态 ----------
@@ -87,6 +188,8 @@ function syncMe() { return api('GET', '/api/auth/me').then(d => { if (d && d.use
 function closeShanheFrame() {
   const f = $('shanhe-frame');
   if (f && f.getAttribute('src')) f.removeAttribute('src'); // 离开时停止原版页面运行
+  if (S.embedLoadTimer) { clearTimeout(S.embedLoadTimer); S.embedLoadTimer = null; }
+  $('embed-loading').classList.add('hidden');
 }
 function showPicker() {
   $('view-picker').classList.remove('hidden');
@@ -94,6 +197,7 @@ function showPicker() {
   $('view-chat').classList.add('hidden');
   $('view-shanhe').classList.add('hidden');
   closeShanheFrame();
+  applyLayoutMode();
   S.chatPage = 'picker';
   renderPicker();
 }
@@ -103,6 +207,7 @@ function showLobby() {
   $('view-chat').classList.add('hidden');
   $('view-shanhe').classList.add('hidden');
   closeShanheFrame();
+  applyLayoutMode();
   S.chatPage = 'lobby';
   renderLobbyGames();
   renderRooms();
@@ -121,15 +226,26 @@ function showChat() {
 function openShanhe(url, game) {
   const g = game || S.games.find(x => x.external === url) || { id:'shanhe', name:'山河沙盘', external:'https://shanheshapan.us.ci/', netMode:'p2p' };
   S.externalGame = g;
+  if (g.externalMode === 'newtab') {
+    window.open(g.external, '_blank', 'noopener');
+    toast('该站登录需在独立窗口完成，已为你新开页面');
+    return;
+  }
   $('view-picker').classList.add('hidden');
   $('view-lobby').classList.add('hidden');
   $('view-chat').classList.add('hidden');
   $('view-shanhe').classList.remove('hidden');
+  applyLayoutMode();
   $('external-title').textContent = (g.icon ? g.icon + ' ' : '') + g.name;
   $('external-note').textContent = (g.netLabel || '原版内嵌') + ' · 不扣小白币';
   $('btn-shanhe-netcheck').classList.toggle('hidden', g.id !== 'shanhe');
   const frame = $('shanhe-frame');
   frame.title = g.name;
+  $('embed-loading').classList.remove('hidden');
+  if (S.embedLoadTimer) clearTimeout(S.embedLoadTimer);
+  S.embedLoadTimer = setTimeout(() => {
+    if (S.externalGame === g) $('embed-loading').classList.remove('hidden');
+  }, 10000);
   frame.src = url || g.external;
   S.chatPage = 'shanhe';
 }
@@ -247,10 +363,10 @@ function renderPicker() {
       <p>${esc(g.desc || '')}</p>
       <div class="card-meta">
         <span>${ext ? esc(g.netLabel || '原版内嵌 · 不扣小白币') : `${g.minPlayers}-${g.maxPlayers} 人 · 开房 -${S.settings.roomCost || 0} 🪙`}</span>
-        <span class="badge ${g.status === 'ready' ? 'ready' : 'coming'}">${ext ? '进入即玩' : g.status === 'ready' ? '可进入' : '待接入'}</span>
+        <span class="badge ${g.status === 'ready' ? 'ready' : 'coming'}">${ext ? (g.externalMode === 'newtab' ? '独立窗口' : '进入即玩') : g.status === 'ready' ? '可进入' : '待接入'}</span>
       </div>
       ${g.status === 'ready' ? `<div class="card-actions">
-        ${ext ? `<button class="btn primary" data-external="${esc(g.id)}">进入${esc(g.name)}</button>
+        ${ext ? `<button class="btn primary" data-external="${esc(g.id)}">${g.externalMode === 'newtab' ? '新窗口打开 ↗' : '进入' + esc(g.name)}</button>
                 <button class="btn ghost" data-external-guide="${esc(g.id)}">📖 玩法说明</button>`
              : `<button class="btn primary" data-play="${esc(g.id)}">开始对局</button>
                 <button class="btn ghost" data-tutorial="${esc(g.id)}">📖 教程模式</button>`}
@@ -377,6 +493,9 @@ function onEnteredRoom(v) {
   S.chats['ROOM:' + v.id] = v.chat || [];
   updateChatTargets();
   showLobby();
+  // 对局态聊天默认收成右下小条，点侧边 💬 展开浮窗，不挤占地图
+  $('chat-dock').classList.add('collapsed');
+  $('btn-chat-toggle').textContent = '＋';
   renderStage(v);
   renderRooms();
   startVoice(); // 自动开启实时语音，无需用户设置
@@ -404,6 +523,170 @@ function addActBtn(acts, label, onclick, primary, hint) {
   acts.appendChild(btn);
   return btn;
 }
+// ---------- 侧边小 UI：点击弹出物资 / 行动 / 交易 / 卡牌 / 日志 / 设置 ----------
+const CATAN_RES = ['wood','brick','wool','grain','ore'];
+const CATAN_ICON = { wood:'🪵', brick:'🧱', wool:'🐑', grain:'🌾', ore:'⛏️' };
+const CATAN_CN = { wood:'木头', brick:'砖块', wool:'羊毛', grain:'麦子', ore:'矿石' };
+const PANEL_TITLES = { res:'🎒 物资与状态', act:'🏗️ 行动与建造', trade:'🤝 交易', dev:'🃏 卡牌与装备',
+  log:'📜 对局日志', layout:'⚙️ 布局与操作', chat:'💬 聊天浮窗' };
+
+function resetTradeDraft() { S.tradeDraft = { give:{}, want:{}, to:'ALL' }; }
+function closeSidePanel() {
+  S.sidePanel = '';
+  $('side-popover').classList.add('hidden');
+  document.querySelectorAll('#side-rail .rail-btn').forEach(b => b.classList.remove('active'));
+  if (S.actHome && $('stage-actions').parentNode !== S.actHome) S.actHome.appendChild($('stage-actions'));
+}
+function openSidePanel(name) {
+  if (name === 'chat') {
+    $('chat-dock').classList.toggle('collapsed');
+    document.querySelectorAll('#side-rail .rail-btn').forEach(b => b.classList.toggle('active', b.dataset.panel === name && !$('chat-dock').classList.contains('collapsed')));
+    return;
+  }
+  if (S.sidePanel === name && !$('side-popover').classList.contains('hidden')) { closeSidePanel(); return; }
+  S.sidePanel = name;
+  document.querySelectorAll('#side-rail .rail-btn').forEach(b => b.classList.toggle('active', b.dataset.panel === name));
+  $('side-popover').classList.remove('hidden');
+  renderPopover();
+}
+function bagStepHtml(kind, bag) {
+  return `<div class="trade-bag">${CATAN_RES.map(k =>
+    `<div class="res-step"><span>${CATAN_ICON[k]}</span>
+      <button data-bag="${kind}" data-k="${k}" data-d="-1">−</button><b>${bag[k] || 0}</b>
+      <button data-bag="${kind}" data-k="${k}" data-d="1">＋</button></div>`).join('')}</div>`;
+}
+function renderTradePanel(body, v) {
+  const vis = v.visual || {}, tr = vis.trade, myRes = vis.myRes || {};
+  const rates = vis.bankRates || {};
+  let html = '';
+  if (tr) {
+    const bag = b => CATAN_RES.filter(k => (b[k] || 0) > 0).map(k => `${CATAN_ICON[k]}${b[k]}${CATAN_CN[k]}`).join('+');
+    html += `<div class="card" style="margin-bottom:10px;border-color:var(--accent)">
+      <b>待处理交易</b><p style="margin:5px 0">${esc(tr.from)} 给出 <b>${bag(tr.give)}</b><br>换取 <b>${bag(tr.want)}</b></p>
+      ${tr.from === S.user.username ? `<button class="btn" id="tr-cancel">↩️ 撤回提议</button>`
+        : (tr.to === 'ALL' || tr.to === S.user.username) && !(tr.declined || []).includes(S.user.username)
+          ? `<div class="row"><button class="btn primary" id="tr-accept">✅ 接受</button><button class="btn" id="tr-reject">❌ 拒绝</button></div>` : ''}
+    </div>`;
+  }
+  if (vis.canTrade && !tr) {
+    html += `<div class="section-title">玩家间交易（对方接受才成交）</div>
+      <div class="row"><span>交易对象</span><select id="tr-to"><option value="ALL">全体玩家</option>
+        ${v.players.filter(p => p.username !== S.user.username).map(p => `<option value="${esc(p.username)}" ${S.tradeDraft.to === p.username ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}
+      </select></div>
+      <p style="margin:6px 0 2px">我给出：</p>${bagStepHtml('give', S.tradeDraft.give)}
+      <p style="margin:6px 0 2px">我想要：</p>${bagStepHtml('want', S.tradeDraft.want)}
+      <button class="btn primary" id="tr-propose">🤝 发起交易提议</button>
+      <div class="section-title">银行 / 港口兑换（自己回合）</div>
+      <p class="muted" style="font-size:11px">${CATAN_RES.map(k => `${CATAN_CN[k]} ${Math.min(rates.generic || 4, rates[k] || 4)}:1`).join(' · ')}</p>
+      <div class="row"><select id="bank-give">${CATAN_RES.map(k => `<option value="${k}">${CATAN_ICON[k]} 给出${CATAN_CN[k]} ×${Math.min(rates.generic || 4, rates[k] || 4)}</option>`).join('')}</select>
+      <select id="bank-want">${CATAN_RES.map(k => `<option value="${k}">${CATAN_ICON[k]} 换${CATAN_CN[k]} ×1</option>`).join('')}</select></div>
+      <button class="btn" id="bank-go">🔄 银行 / 港口兑换</button>`;
+  } else if (!vis.canTrade && !tr) html += '<p class="muted">轮到你且进入「建造 / 交易」阶段后可发起交易。</p>';
+  body.innerHTML = html;
+  body.querySelectorAll('[data-bag]').forEach(b => b.onclick = () => {
+    const d = Number(b.dataset.d), k = b.dataset.k, kind = b.dataset.bag;
+    const bag = S.tradeDraft[kind];
+    bag[k] = Math.max(0, Math.min(kind === 'give' ? (myRes[k] || 0) : 9, (bag[k] || 0) + d));
+    renderPopover();
+  });
+  const to = $('tr-to'); if (to) to.onchange = () => { S.tradeDraft.to = to.value; };
+  const propose = $('tr-propose');
+  if (propose) propose.onclick = () => {
+    const g = Object.fromEntries(CATAN_RES.map(k => [k, S.tradeDraft.give[k] || 0]));
+    const w = Object.fromEntries(CATAN_RES.map(k => [k, S.tradeDraft.want[k] || 0]));
+    if (!Object.values(g).some(x => x > 0) || !Object.values(w).some(x => x > 0)) { toast('请分别设置给出与想要的资源'); return; }
+    sendAction(v, { type:'propose_trade', to:S.tradeDraft.to, give:g, want:w });
+    resetTradeDraft();
+  };
+  const bank = $('bank-go');
+  if (bank) bank.onclick = () => {
+    const give = $('bank-give').value, want = $('bank-want').value;
+    if (give === want) { toast('请选择不同的目标资源'); return; }
+    sendAction(v, { type:'bank_trade', give, want });
+  };
+  const bind = (id, type) => { const b = $(id); if (b) b.onclick = () => sendAction(v, { type }); };
+  bind('tr-accept','accept_trade'); bind('tr-reject','reject_trade'); bind('tr-cancel','cancel_trade');
+}
+function renderDevPanel(body, v) {
+  const vis = v.visual || {}, p = (v.players || []).find(x => x.username === S.user.username);
+  const dev = vis.myDev || [];
+  let html = `<p class="muted" style="font-size:11px">发展卡余 ${vis.devDeckLeft == null ? '-' : vis.devDeckLeft} 张 · 每回合限打 1 张，刚买的要等下回合。</p>`;
+  if (p && p.vpCards) html += `<p>隐藏积分卡：<b>${p.vpCards}</b> 分（结算时亮明）</p>`;
+  if (!dev.length) html += '<p class="muted">暂无手牌，在行动面板抽发展卡。</p>';
+  dev.forEach((c, i) => {
+    if (c === 'knight') html += `<div class="row card"><span>⚔️ 骑士卡 · 移强盗并计最大军队</span><button class="btn primary dev-play" data-i="${i}" data-card="knight">打出</button></div>`;
+    else if (c === 'road') html += `<div class="row card"><span>🛣️ 修路卡 · 免费铺 2 条路</span><button class="btn primary dev-play" data-i="${i}" data-card="road">打出</button></div>`;
+    else if (c === 'plenty') html += `<div class="card"><b>🎁 丰收卡 · 任选 2 份资源</b>
+      <div class="row"><select class="plenty-a">${CATAN_RES.map(k => `<option value="${k}">${CATAN_ICON[k]}${CATAN_CN[k]}</option>`).join('')}</select>
+      <select class="plenty-b">${CATAN_RES.map(k => `<option value="${k}">${CATAN_ICON[k]}${CATAN_CN[k]}</option>`).join('')}</select>
+      <button class="btn primary dev-play" data-i="${i}" data-card="plenty">打出</button></div></div>`;
+    else if (c === 'monopoly') html += `<div class="card"><b>👑 垄断卡 · 收走所有人指定资源</b>
+      <div class="row"><select class="mono-res">${CATAN_RES.map(k => `<option value="${k}">${CATAN_ICON[k]}${CATAN_CN[k]}</option>`).join('')}</select>
+      <button class="btn primary dev-play" data-i="${i}" data-card="monopoly">打出</button></div></div>`;
+  });
+  body.innerHTML = html;
+  body.querySelectorAll('.dev-play').forEach(b => b.onclick = () => {
+    const card = b.dataset.card, box = b.closest('.card');
+    const action = { type:'play_dev', card };
+    if (card === 'plenty') action.picks = [box.querySelector('.plenty-a').value, box.querySelector('.plenty-b').value];
+    if (card === 'monopoly') action.give = box.querySelector('.mono-res').value;
+    sendAction(v, action);
+  });
+}
+function themePreview(box) {
+  const get = k => { const i = box.querySelector(`.th-t[data-k="${k}"]`); return i ? i.value.trim() : ''; };
+  const pv = box.querySelector('.skin-preview');
+  if (!pv) return;
+  if (get('bg')) pv.style.background = get('bg');
+  if (get('text')) pv.style.color = get('text');
+  if (get('accent')) pv.style.borderColor = get('accent');
+  const btn = pv.querySelector('.btn'); if (btn && get('primary')) btn.style.background = get('primary');
+  const bubble = pv.querySelector('.skin-preview-bubble'); if (bubble && get('bubble')) bubble.style.background = get('bubble');
+}
+function readTheme(box) {
+  const out = {};
+  box.querySelectorAll('.th-t').forEach(i => { if (i.value.trim()) out[i.dataset.k] = i.value.trim(); });
+  return out;
+}
+function renderPopover() {
+  const v = S.view, name = S.sidePanel, body = $('pop-body');
+  if (!v || !name || !body) return;
+  $('pop-title').textContent = PANEL_TITLES[name] || '面板';
+  if (S.actHome && $('stage-actions').parentNode !== S.actHome && name !== 'act') S.actHome.appendChild($('stage-actions'));
+  if (name === 'act') {
+    body.innerHTML = '';
+    body.appendChild($('stage-actions'));
+    const hint = $('stage-body').textContent.trim();
+    if (hint) { const p = document.createElement('div'); p.className = 'stage-hint'; p.textContent = hint; body.insertBefore(p, $('stage-actions')); }
+  } else if (name === 'res') {
+    const vis = v.visual || {};
+    const res = vis.myRes || {};
+    const rates = vis.bankRates || {};
+    body.innerHTML = `<div class="stage-hint">${esc($('stage-body').textContent)}</div>
+      <div class="section-title">我的物资仓</div>
+      <div class="res-row">${CATAN_RES.map(k => `<div class="res-chip r-${k}"><b>${CATAN_ICON[k]}${CATAN_CN[k]}</b><span>${res[k] || 0}</span></div>`).join('')}</div>
+      <div class="section-title">港口汇率</div><p class="muted">${CATAN_RES.map(k => `${CATAN_CN[k]} ${Math.min(rates.generic || 4, rates[k] || 4)}:1`).join(' · ')}</p>`;
+  } else if (name === 'trade') renderTradePanel(body, v);
+  else if (name === 'dev') renderDevPanel(body, v);
+  else if (name === 'log') body.innerHTML = (v.log || []).slice(-35).reverse().map(x =>
+    `<div class="muted" style="font-size:11px;border-bottom:1px solid var(--border);padding:4px 0">${esc(typeof x === 'string' ? x : (x.text || ''))}</div>`).join('') || '<p class="muted">暂无日志</p>';
+  else if (name === 'layout') {
+    body.innerHTML = `<div class="section-title">顶栏显示方式</div>
+      <p class="muted" style="font-size:11px">对局和内嵌网页时顶栏占空间，可选择靠近顶部自动弹出或点按钮弹出。</p>
+      <select id="lay-topbar"><option value="hover">靠近顶部自动弹出（推荐）</option>
+        <option value="button">点左上角「☰ 菜单」弹出</option><option value="always">一直显示</option></select>
+      <div class="section-title">地图操作</div>
+      <p class="muted" style="font-size:11px">左键点高亮目标建造 / 出牌；右键或中键拖动地图，滚轮以光标为中心缩放，双击复位；悬停看地形、港口、产出概率说明。</p>
+      <div class="row"><button class="btn" id="lay-reset">⟲ 复位地图视角</button>
+        <button class="btn" id="lay-chat">💬 展开/收起聊天浮窗</button></div>
+      <p class="muted" style="font-size:11px;margin-top:8px">快捷键：B 行动 · T 交易 · C 聊天 · Esc 关面板</p>`;
+    $('lay-topbar').value = S.topbarMode;
+    $('lay-topbar').onchange = () => setTopbarMode($('lay-topbar').value);
+    $('lay-reset').onclick = mapReset;
+    $('lay-chat').onclick = () => $('chat-dock').classList.toggle('collapsed');
+  }
+}
+
 function renderStage(v) {
   if (!v) { if (window.GameUI) GameUI.render($('visual-stage'), null); else if (window.renderVisual) renderVisual($('visual-stage'), null); return; }
   const meta = window.GameUI && GameUI.meta(v.gameId);
@@ -558,6 +841,16 @@ function renderStage(v) {
       S.tutorial = false; resetRoomView(); showPicker();
     };
   } else panel.classList.add('hidden');
+  // 沙盘式沉浸布局：地图满屏、操作收进侧边小 UI
+  if (S.actHome === null) S.actHome = $('stage-actions').parentNode;
+  applyLayoutMode();
+  if (v.status === 'playing') {
+    applyMapTransform();
+    if (S.sidePanel) renderPopover();
+  } else {
+    closeSidePanel();
+    document.body.classList.remove('top-hover');
+  }
 }
 function renderMsgHtml(m) {
   if (m.type === 'system') return `<div class="sys-msg">${esc(m.text)}</div>`;
@@ -806,7 +1099,7 @@ function renderModal() {
         《三国 SLG · 跨网沙盘》是全服实时在线的三国策略沙盘，<strong>服务器权威 + WebSocket 中转</strong>，不同网络、不同运营商都能进同一服同玩。<br><br>
         · 51 座三国历史固定城、1000×1000 世界大地图、45 名名将、8 种专属兵、战争迷雾与联盟国战。<br>
         · 原生支持把自己的 AI Agent 接入战局（游戏内「复制给 AI」一键获取协议与令牌，也可装 <code>npx slg-mcp</code>）；不接入 AI 也能纯手动玩。<br>
-        · 该服有独立账号体系（Google / GitHub 一键登录），与科技喵小白币/账户互不扣费；返回点左上角「← 返回选游」。
+        · 该服有独立账号体系（Google / GitHub 一键登录），第三方登录无法在 iframe 中完成跳转，因此点「新窗口打开 ↗」在独立标签页登录游玩；与科技喵小白币/账户互不扣费。
       </p>`;
   }
   else if (S.modal === 'net_check') {
@@ -1001,6 +1294,10 @@ function renderAccount() {
         <div class="row"><select id="acc-skin">${S.products.filter(p => u.ownedSkins.includes(p.id) && p.enabled).map(p => `<option value="${esc(p.id)}" ${u.skin === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
         <button class="btn primary" id="acc-skin-save">应用皮肤</button></div>
         <p class="muted">更多皮肤可在皮肤商城用小白币购买</p>
+        <div class="section-title">对局界面顶栏</div>
+        <select id="acc-topbar"><option value="hover">靠近顶部自动弹出（推荐）</option>
+          <option value="button">点「☰ 菜单」弹出</option><option value="always">一直显示</option></select>
+        <p class="muted" style="font-size:11px">对局与内嵌网页时顶栏收起，让地图占满屏幕；随时可在侧边「⚙️ 设置」里改。</p>
       </div>
     </div>
     <div class="section-title">修改密码</div>
@@ -1017,6 +1314,8 @@ function renderAccount() {
     try { await api('POST', '/api/account/settings', { newPassword: $('acc-newpw').value }); $('acc-newpw').value = ''; toast('密码已修改'); }
     catch (e) { toast(e.message); }
   };
+  $('acc-topbar').value = S.topbarMode;
+  $('acc-topbar').onchange = () => setTopbarMode($('acc-topbar').value);
 }
 
 function renderAdmin() {
@@ -1056,18 +1355,45 @@ function renderAdmin() {
         catch (e) { toast(e.message); }
       };
     } else if (tab === 'products') {
-      pane.innerHTML = `<div class="section-title">皮肤商品价格（直接改价，实时生效）</div>
+      const THEME_LABELS = { bg:'背景色', panel:'面板色', primary:'主色', accent:'强调色', text:'文字色', bubble:'气泡色' };
+      const themeForm = theme => `<div class="grid3" style="margin-top:6px">${Object.entries(THEME_LABELS).map(([k, label]) => {
+        const v = /^#[0-9a-f]{6}$/i.test((theme || {})[k] || '') ? theme[k] : '#2596ff';
+        return `<div class="card" style="padding:5px 7px"><label style="font-size:10px;display:block">${label}</label>
+          <div class="row" style="gap:4px"><input type="color" class="th-c" data-k="${k}" value="${v}" style="width:38px;padding:1px;height:28px;flex:none">
+          <input class="th-t" data-k="${k}" value="${esc((theme || {})[k] || '')}" placeholder="#RRGGBB" style="padding:4px 6px;font-size:11px"></div></div>`;
+      }).join('')}</div>
+      <div class="skin-preview card" style="margin-top:8px;padding:10px;background:#070d1a;color:#e7f3ff;border:1px solid #22e6ff">
+        <b>样式实时预览</b><div class="skin-preview-bubble" style="display:inline-block;margin:6px 0;padding:4px 10px;border-radius:8px;background:#254fa8">聊天气泡示例</div><br>
+        <span class="btn" style="padding:4px 12px;font-size:11px;background:#2596ff;color:#fff">按钮示例</span></div>`;
+      const bindTheme = box => {
+        box.querySelectorAll('.th-c').forEach(c => c.oninput = () => {
+          const t = box.querySelector(`.th-t[data-k="${c.dataset.k}"]`); if (t) t.value = c.value;
+          const txt = box.querySelector(`.th-t[data-k="${c.dataset.k}"]`);
+          if (txt) txt.value = c.value;
+          themePreview(box);
+        });
+        box.querySelectorAll('.th-t').forEach(t => t.oninput = () => {
+          const c = box.querySelector(`.th-c[data-k="${t.dataset.k}"]`);
+          if (c && /^#[0-9a-f]{6}$/i.test(t.value.trim())) c.value = t.value.trim();
+          themePreview(box);
+        });
+        themePreview(box);
+      };
+      pane.innerHTML = `<div class="section-title">皮肤商品与样式（改价 / 改配色实时生效）</div>
         ${d.products.map(p => `<div class="row card" data-prod="${esc(p.id)}">
           <b style="min-width:120px">${esc(p.name)}</b>
           <span class="muted">${esc(p.id)}</span>
           <input class="p-price" type="number" min="0" value="${p.price}" style="max-width:100px">
           <button class="btn primary p-save">保存价格</button>
+          <button class="mini-btn p-style">🎨 样式</button>
           <button class="mini-btn p-toggle">${p.enabled ? '下架' : '上架'}</button>
-        </div>`).join('')}
-        <div class="section-title">新增皮肤商品</div>
-        <div class="row">
-          <input id="np-id" placeholder="ID 如 cyber_cat"><input id="np-name" placeholder="名称"><input id="np-price" type="number" placeholder="价格" value="200"><input id="np-desc" placeholder="简介">
-          <button class="btn primary" id="np-create">创建商品</button>
+        </div><div id="skin-editor-${esc(p.id)}" class="hidden"></div>`).join('')}
+        <div class="section-title">新增皮肤商品（可自定义配色）</div>
+        <div id="np-form" class="card">
+          <div class="row">
+            <input id="np-id" placeholder="ID 如 cyber_cat"><input id="np-name" placeholder="名称"><input id="np-price" type="number" placeholder="价格" value="200"><input id="np-desc" placeholder="简介">
+            <button class="btn primary" id="np-create">创建商品</button>
+          </div>${themeForm(d.products[0] && d.products[0].theme)}
         </div>`;
       pane.querySelectorAll('.p-save').forEach(b => b.onclick = async () => {
         const card = b.closest('.card');
@@ -1080,9 +1406,31 @@ function renderAdmin() {
         try { await api('POST', '/api/admin/products', { action: 'update', id: card.dataset.prod, enabled: !prod.enabled }); toast('已更新上下架'); renderAdmin(); }
         catch (e) { toast(e.message); }
       });
+      pane.querySelectorAll('.p-style').forEach(b => b.onclick = () => {
+        const prod = d.products.find(x => x.id === b.closest('.card').dataset.prod);
+        pane.querySelectorAll('[id^="skin-editor-"]').forEach(x => x.classList.add('hidden'));
+        const ed = $('skin-editor-' + prod.id);
+        ed.innerHTML = `<div class="card"><b>🎨 ${esc(prod.name)} · 配色设置</b>${themeForm(prod.theme)}
+          <div class="row" style="margin-top:8px"><button class="btn primary" id="save-theme">保存样式（立即对所有玩家生效）</button>
+          <button class="mini-btn" id="reset-theme">恢复默认</button></div></div>`;
+        ed.classList.remove('hidden');
+        bindTheme(ed);
+        $('save-theme').onclick = async () => {
+          try { await api('POST', '/api/admin/products', { action: 'update', id: prod.id, theme: readTheme(ed) }); toast('皮肤样式已保存'); renderAdmin(); }
+          catch (e) { toast(e.message); }
+        };
+        $('reset-theme').onclick = async () => {
+          try { await api('POST', '/api/admin/products', { action: 'update', id: prod.id, theme: d.products[0].theme }); toast('已恢复默认样式'); renderAdmin(); }
+          catch (e) { toast(e.message); }
+        };
+      });
+      bindTheme($('np-form'));
       $('np-create').onclick = async () => {
-        try { await api('POST', '/api/admin/products', { action: 'create', id: $('np-id').value, name: $('np-name').value, price: Number($('np-price').value), desc: $('np-desc').value }); toast('商品已创建'); renderAdmin(); }
-        catch (e) { toast(e.message); }
+        try {
+          await api('POST', '/api/admin/products', { action: 'create', id: $('np-id').value, name: $('np-name').value,
+            price: Number($('np-price').value), desc: $('np-desc').value, theme: readTheme($('np-form')) });
+          toast('商品已创建（含自定义样式）'); renderAdmin();
+        } catch (e) { toast(e.message); }
       };
     } else if (tab === 'codes') {
       pane.innerHTML = `<div class="section-title">发行向内兑换码（玩家用码换积分，免费发行）</div>
@@ -1323,6 +1671,59 @@ function leaveOnClose(isPageHide) {
 }
 window.addEventListener('pagehide', () => leaveOnClose(true));
 window.addEventListener('beforeunload', () => leaveOnClose(false));
+
+// ---------- 沙盘式交互绑定 ----------
+initBoardViewport();
+applyLayoutMode();
+document.querySelectorAll('#side-rail .rail-btn').forEach(b => b.onclick = () => {
+  if (b.dataset.panel === 'exit') return $('btn-leave-room').click();
+  openSidePanel(b.dataset.panel);
+});
+$('pop-close').onclick = closeSidePanel;
+$('top-peek-btn').onclick = () => document.body.classList.toggle('top-hover');
+$('embed-peek-btn').onclick = () => document.body.classList.toggle('top-hover');
+let topHideTimer = null;
+document.addEventListener('mousemove', e => {
+  if (S.topbarMode !== 'hover') return;
+  if (!document.body.classList.contains('immersive') && !document.body.classList.contains('immersive-embed')) return;
+  if (e.clientY <= 16) { clearTimeout(topHideTimer); document.body.classList.add('top-hover'); }
+  else if (e.clientY > 96 && !document.querySelector('.topbar:hover') && !document.querySelector('.shanhe-bar:hover')) {
+    clearTimeout(topHideTimer);
+    topHideTimer = setTimeout(() => document.body.classList.remove('top-hover'), 350);
+  }
+});
+document.addEventListener('keydown', e => {
+  if (e.target.matches('input,textarea,select')) return;
+  if (e.key === 'Escape') { closeSidePanel(); if (S.catanBuild) { S.catanBuild = ''; if (S.view) renderStage(S.view); } return; }
+  if (!document.body.classList.contains('immersive')) return;
+  const k = e.key.toLowerCase();
+  if (k === 'b') openSidePanel('act');
+  else if (k === 't') openSidePanel('trade');
+  else if (k === 'c') openSidePanel('chat');
+  else if (k === '=' || k === '+') mapZoom(0.15);
+  else if (k === '-') mapZoom(-0.15);
+  else if (['arrowup','arrowdown','arrowleft','arrowright'].includes(k)) {
+    e.preventDefault();
+    const d = 26;
+    if (k === 'arrowup') S.mapCam.ty += d;
+    if (k === 'arrowdown') S.mapCam.ty -= d;
+    if (k === 'arrowleft') S.mapCam.tx += d;
+    if (k === 'arrowright') S.mapCam.tx -= d;
+    applyMapTransform();
+  }
+});
+$('shanhe-frame').addEventListener('load', () => {
+  $('embed-loading').classList.add('hidden');
+  if (S.embedLoadTimer) { clearTimeout(S.embedLoadTimer); S.embedLoadTimer = null; }
+});
+$('btn-embed-reload').onclick = () => {
+  const f = $('shanhe-frame'); f.src = f.getAttribute('src');
+  $('embed-loading').classList.remove('hidden');
+  S.embedLoadTimer = setTimeout(() => $('embed-loading').classList.remove('hidden'), 10000);
+};
+$('btn-embed-new').onclick = () => {
+  window.open((S.externalGame && S.externalGame.external) || 'https://shanheshapan.us.ci/', '_blank', 'noopener');
+};
 
 // 启动：已登录则自动恢复会话并自动连接后端（无需用户设置联机）
 (async () => {
