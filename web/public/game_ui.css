@@ -203,13 +203,19 @@
   font-size:11px; font-weight:700; box-shadow:0 6px 20px rgba(0,0,0,.4); }
 .top-peek-btn:hover { border-color:var(--accent); }
 
-/* 顶栏沉浸模式：靠近顶部弹出或点按钮弹出，设置里可切常驻 */
+/* 顶栏沉浸模式：收起时脱离文档流（不留下 58px 空白），弹出时浮在地图上方 */
 body.immersive .topbar { transition:transform .26s ease, opacity .26s ease; z-index:60; }
 body.immersive[data-topbar="hover"] .topbar,
-body.immersive[data-topbar="button"] .topbar { transform:translateY(-100%); opacity:0; pointer-events:none; }
-body.immersive.top-hover .topbar { transform:none; opacity:1; pointer-events:auto; }
+body.immersive[data-topbar="button"] .topbar { position:fixed; left:0; right:0; top:0;
+  transform:translateY(-100%); opacity:0; pointer-events:none; }
+body.immersive[data-topbar="hover"].top-hover .topbar,
+body.immersive[data-topbar="button"].top-hover .topbar { transform:none; opacity:1; pointer-events:auto; }
+body.immersive[data-topbar="always"] .topbar { position:relative; transform:none; opacity:1; pointer-events:auto; }
 body.immersive[data-topbar="hover"]::before,
 body.immersive-embed[data-topbar="hover"]::before { content:""; position:fixed; left:0; right:0; top:0; height:16px; z-index:59; }
+/* 按钮弹出顶栏时，菜单按钮下移避免遮挡品牌区，同时保留点击收起 */
+body.immersive[data-topbar="button"].top-hover .top-peek-btn,
+body.immersive-embed[data-topbar="button"].top-hover .embed-peek-btn { top:64px; }
 
 .lobby-view.in-game { grid-template-columns:1fr; }
 .lobby-view.in-game .col-left, .lobby-view.in-game .col-right { display:none !important; }
