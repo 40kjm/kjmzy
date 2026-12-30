@@ -205,38 +205,10 @@ function adminOverview() {
     settings: d.settings,
     products: d.products,
     users: Object.values(d.users).map(db.publicUser),
-    outwardCodes: d.outwardCodes,
-    inwardCodes: d.inwardCodes,
+    outwardCodes: d.outwardCodes.map(db.publicCode),
+    inwardCodes: d.inwardCodes.map(db.publicCode),
     rooms: game.listRooms()
   };
-}
-
-function createOutwardCodes(body) {
-  const rewardType = body.rewardType === 'skin' ? 'skin' : 'coins';
-  const count = Math.max(1, Math.min(50, Math.floor(Number(body.count) || 1)));
-  const maxUses = Math.max(1, Math.min(1000, Math.floor(Number(body.maxUses) || 1)));
-  const days = Math.max(0, Math.min(365, Math.floor(Number(body.days) || 0)));
-  const rewardValue = rewardType === 'skin'
-    ? String(body.rewardValue || '')
-    : Math.floor(Number(body.rewardValue));
-  if (rewardType === 'coins' && (!Number.isFinite(rewardValue) || rewardValue < 1 || rewardValue > 100000)) {
-    throw new HttpError(400, '小白币奖励需在 1-100000 之间');
-  }
-  if (rewardType === 'skin' && !db.get().products.some(p => p.id === rewardValue)) {
-    throw new HttpError(400, '皮肤不存在');
-  }
-  const codes = [];
-  const expiresAt = days > 0 ? Date.now() + days * 86400000 : 0;
-  for (let i = 0; i < count; ++i) {
-    const c = {
-      code: db.randomCode('TM-OUT'), rewardType, rewardValue,
-      maxUses, used: 0, claimedBy: [], expiresAt, enabled: true, createdAt: Date.now()
-    };
-    db.get().outwardCodes.push(c);
-    codes.push(c.code);
-  }
-  db.save();
-  return { codes };
 }
 
 // ---------- 路由 ----------
@@ -318,16 +290,24 @@ async function route(req, res, parsed) {
   }
   if (method === 'GET' && pathname === '/api/codes') {
     const u = db.requireUser(token);
+    const d = db.get();
     return sendJson(res, 200, {
-      myCodes: db.get().inwardCodes.filter(c => c.creator === u.username),
-      outwardCodes: db.get().outwardCodes.filter(c => c.enabled).map(c => ({
-        code: c.code, rewardType: c.rewardType, maxUses: c.maxUses, used: c.used, expiresAt: c.expiresAt
-      }))
+      // 向外：我花积分生成的码，仅返回掩码与进度，任何接口都不再返回明文
+      myCodes: d.outwardCodes.filter(c => c.creator && db.keyOf(c.creator) === db.keyOf(u.username))
+        .map(db.publicCode),
+      // 向内：管理员发行的活动奖励公告，只给奖励面额和剩余次数，不暴露码本身
+      inwardOffers: d.inwardCodes.filter(c => c.enabled !== false && (!c.expiresAt || Date.now() <= c.expiresAt))
+        .map(c => ({
+          rewardType: c.rewardType, rewardValue: c.rewardValue,
+          claimMode: c.claimMode,
+          remaining: Math.max(0, (c.claimMode === 'once_all' ? 1 : (c.maxUses || 1)) - (c.used || 0)),
+          expiresAt: c.expiresAt
+        }))
     });
   }
-  if (method === 'POST' && pathname === '/api/codes/create-inward') {
+  if (method === 'POST' && (pathname === '/api/codes/create-outward' || pathname === '/api/codes/create-inward')) {
     const u = db.requireUser(token);
-    return sendJson(res, 200, db.createInwardCode(u, body.rewardType, body.value, body.amount));
+    return sendJson(res, 200, db.createOutwardCode(u, body));
   }
   if (method === 'POST' && pathname === '/api/codes/redeem') {
     const u = db.requireUser(token);
@@ -392,18 +372,19 @@ async function route(req, res, parsed) {
     db.save(); broadcastState();
     return sendJson(res, 200, { products: d.products });
   }
-  if (method === 'POST' && pathname === '/api/admin/codes/outward') {
+  if (method === 'POST' && (pathname === '/api/admin/codes/inward' || pathname === '/api/admin/codes/outward')) {
     db.requireAdmin(token);
-    const r = createOutwardCodes(body);
-    return sendJson(res, 200, r);
+    return sendJson(res, 200, db.createInwardCode(body));
   }
   if (method === 'POST' && pathname === '/api/admin/codes/toggle') {
     db.requireAdmin(token);
-    const c = db.get().outwardCodes.find(x => x.code === String(body.code || '').toUpperCase());
+    const list = db.get().inwardCodes;
+    const c = list.find(x => x.id === body.id) ||
+      list.find(x => x.codeHash === db.codeHashOf(String(body.code || '')));
     if (!c) throw new HttpError(404, '兑换码不存在');
     c.enabled = body.enabled === undefined ? !c.enabled : !!body.enabled;
     db.save();
-    return sendJson(res, 200, { code: c });
+    return sendJson(res, 200, { code: db.publicCode(c) });
   }
   if (method === 'POST' && pathname === '/api/admin/users') {
     db.requireAdmin(token);

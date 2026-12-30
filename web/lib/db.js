@@ -48,6 +48,13 @@ function randomCode(prefix) {
   return prefix + '-' + crypto.randomBytes(4).toString('hex').toUpperCase() +
          '-' + crypto.randomBytes(2).toString('hex').toUpperCase();
 }
+function codeHashOf(code) {
+  return crypto.createHash('sha256').update('techmeow-code:' + String(code).trim().toUpperCase()).digest('hex');
+}
+function codeMaskOf(code) {
+  const s = String(code).trim().toUpperCase();
+  return s.slice(0, 7) + '****-' + s.slice(-4);
+}
 function normName(name) { return String(name || '').trim(); }
 function keyOf(username) { return normName(username).toLowerCase(); }
 
@@ -84,6 +91,68 @@ function seed() {
     createdAt: Date.now()
   };
   return db;
+}
+
+function normalizeCode(c, kind) {
+  const out = Object.assign({}, c);
+  const raw = out.code ? String(out.code).trim().toUpperCase() : '';
+  if (!out.codeHash && raw) out.codeHash = codeHashOf(raw);
+  if (!out.codeMask && raw) out.codeMask = codeMaskOf(raw);
+  if (!out.codeMask) out.codeMask = 'TM-****-****';
+  delete out.code;
+  delete out.codeText;
+  if (!out.id) out.id = crypto.randomBytes(6).toString('hex');
+  if (!out.claimedBy || !Array.isArray(out.claimedBy)) {
+    out.claimedBy = out.redeemedBy ? [out.redeemedBy] : [];
+  }
+  if (out.used === undefined && out.redeemedBy) out.used = 1;
+  delete out.redeemedBy;
+  delete out.redeemedAt;
+  if (out.claimMode !== 'once_all' && out.claimMode !== 'once_per_user') {
+    // 旧数据：管理员发行的向外码为每人限领一次；玩家生成的向内码为全服仅一人一次
+    out.claimMode = kind === 'inward' ? 'once_per_user' : 'once_all';
+  }
+  const max = Math.max(1, Math.min(1000, Math.floor(Number(out.maxUses) || 1)));
+  out.maxUses = out.claimMode === 'once_all' ? 1 : max;
+  out.used = Math.max(0, Math.floor(Number(out.used) || 0));
+  if (out.enabled === undefined) out.enabled = true;
+  if (!out.createdAt) out.createdAt = Date.now();
+  if (out.expiresAt === undefined) out.expiresAt = 0;
+  if (kind === 'outward' && !out.creator) out.creator = '';
+  return out;
+}
+
+// 迁移旧版兑换码：明文哈希化、按「向内=码换积分 / 向外=积分换码」重新归档
+function migrateCodes(d) {
+  const inward = [], outward = [];
+  for (const c of (d.outwardCodes || [])) {
+    if (c.codeHash || c.claimMode) { outward.push(c); continue; }
+    if (c.creator) outward.push(c); else inward.push(c);
+  }
+  for (const c of (d.inwardCodes || [])) {
+    if (c.codeHash || c.claimMode) { inward.push(c); continue; }
+    if (c.creator) outward.push(c); else inward.push(c);
+  }
+  d.inwardCodes = inward.map(c => normalizeCode(c, 'inward'));
+  d.outwardCodes = outward.map(c => normalizeCode(c, 'outward'));
+}
+
+function publicCode(c) {
+  if (!c) return null;
+  return {
+    id: c.id,
+    codeMask: c.codeMask,
+    creator: c.creator || '',
+    rewardType: c.rewardType,
+    rewardValue: c.rewardValue,
+    claimMode: c.claimMode,
+    maxUses: c.claimMode === 'once_all' ? 1 : (c.maxUses || 1),
+    used: c.used || 0,
+    enabled: c.enabled !== false,
+    expiresAt: c.expiresAt || 0,
+    createdAt: c.createdAt || 0,
+    claimedBy: (c.claimedBy || []).slice()
+  };
 }
 
 function migrateAdmin(d) {
@@ -123,6 +192,9 @@ function load() {
       if (db.settings.turnTimeout === undefined) db.settings.turnTimeout = 30;
       if (!db.dmChats || typeof db.dmChats !== 'object') db.dmChats = {};
       if (!db.redpackets || typeof db.redpackets !== 'object') db.redpackets = {};
+      if (!Array.isArray(db.inwardCodes)) db.inwardCodes = [];
+      if (!Array.isArray(db.outwardCodes)) db.outwardCodes = [];
+      migrateCodes(db);
       migrateAdmin(db);
       return db;
     }
@@ -255,84 +327,127 @@ function buyProduct(u, productId) {
   return publicUser(u);
 }
 
-function createInwardCode(u, rewardType, value, amount) {
-  if (rewardType !== 'coins' && rewardType !== 'skin') throw new HttpError(400, '兑换码类型仅支持小白币或皮肤');
-  const count = Math.max(1, Math.min(10, Math.floor(Number(amount) || 1)));
-  let rewardValue;
+function parseClaimMode(mode) {
+  return mode === 'once_all' ? 'once_all' : 'once_per_user';
+}
+
+function parseReward(rewardType, value) {
   if (rewardType === 'coins') {
-    rewardValue = Math.floor(Number(value));
-    if (!Number.isFinite(rewardValue) || rewardValue < 1 || rewardValue > 100000) {
-      throw new HttpError(400, '小白币数额需在 1-100000 之间');
-    }
-    const total = rewardValue * count;
-    if (u.coins < total) throw new HttpError(400, `小白币不足，需要 ${total}，当前 ${u.coins}`);
-    changeCoins(u, -total, '生成小白币兑换码 ×' + count);
-  } else {
-    rewardValue = String(value || '');
-    const p = productById(rewardValue);
+    const n = Math.floor(Number(value));
+    if (!Number.isFinite(n) || n < 1 || n > 100000) throw new HttpError(400, '小白币数额需在 1-100000 之间');
+    return n;
+  }
+  if (rewardType === 'skin') {
+    const id = String(value || '');
+    const p = productById(id);
     if (p.price === 0) throw new HttpError(400, '免费皮肤不能生成兑换码');
+    return id;
+  }
+  throw new HttpError(400, '兑换码类型仅支持小白币或皮肤');
+}
+
+function issueCode(kind, creator, rewardType, rewardValue, claimMode, maxUses, days) {
+  const code = randomCode(kind === 'inward' ? 'TM-IN' : 'TM-OUT');
+  const c = {
+    id: crypto.randomBytes(6).toString('hex'),
+    codeHash: codeHashOf(code),
+    codeMask: codeMaskOf(code),
+    creator: creator || '',
+    rewardType, rewardValue, claimMode,
+    maxUses: claimMode === 'once_all' ? 1 : maxUses,
+    used: 0, claimedBy: [],
+    expiresAt: days > 0 ? Date.now() + days * 86400000 : 0,
+    enabled: true, createdAt: Date.now()
+  };
+  db[kind === 'inward' ? 'inwardCodes' : 'outwardCodes'].push(c);
+  return { code, record: publicCode(c) };
+}
+
+// 向外兑换码：玩家消耗自己的小白币或皮肤生成码，发给别人兑换（用积分换码）
+function createOutwardCode(u, opts) {
+  const o = opts || {};
+  const rewardType = o.rewardType === 'skin' ? 'skin' : 'coins';
+  const count = Math.max(1, Math.min(10, Math.floor(Number(o.amount) || 1)));
+  const claimMode = parseClaimMode(o.claimMode);
+  const rewardValue = parseReward(rewardType, o.value);
+  let maxUses = claimMode === 'once_all' ? 1 : Math.max(1, Math.min(1000, Math.floor(Number(o.maxUses) || 1)));
+  let cost = 0;
+  if (rewardType === 'coins') {
+    cost = rewardValue * count * maxUses;
+    if (cost > 100000000) throw new HttpError(400, '总面额过大');
+    if (u.coins < cost) throw new HttpError(400, `小白币不足，需要 ${cost}，当前 ${u.coins}`);
+    changeCoins(u, -cost, `生成向外兑换码 ×${count}（${claimMode === 'once_all' ? '所有人限一次' : '每人限一次×' + maxUses}）`);
+  } else {
+    if (claimMode !== 'once_all' || count !== 1) {
+      throw new HttpError(400, '皮肤兑换码只能生成 1 张，且仅限所有人领取一次');
+    }
+    const p = productById(rewardValue);
     if (!u.ownedSkins.includes(p.id)) throw new HttpError(400, '你尚未拥有该皮肤');
-    // 皮肤码一次一张，生成即从持有中扣除
-    if (count !== 1) throw new HttpError(400, '皮肤兑换码每次只能生成 1 张');
     u.ownedSkins = u.ownedSkins.filter(s => s !== p.id);
     if (u.skin === p.id) u.skin = 'default';
+    maxUses = 1;
   }
-  const codes = [];
+  const codes = [], records = [];
   for (let i = 0; i < count; ++i) {
-    const c = {
-      code: randomCode('TM-IN'),
-      creator: u.username,
-      rewardType,
-      rewardValue,
-      redeemedBy: null,
-      createdAt: Date.now()
-    };
-    db.inwardCodes.push(c);
-    codes.push(c.code);
+    const r = issueCode('outward', u.username, rewardType, rewardValue, claimMode, maxUses, 0);
+    codes.push(r.code); records.push(r.record);
   }
   save();
-  return { codes, user: publicUser(u) };
+  return { codes, records, cost, user: publicUser(u) };
+}
+
+// 向内兑换码：管理员发行活动码，玩家输入码换取小白币或皮肤（用码换积分）
+function createInwardCode(opts) {
+  const o = opts || {};
+  const rewardType = o.rewardType === 'skin' ? 'skin' : 'coins';
+  const count = Math.max(1, Math.min(50, Math.floor(Number(o.count) || 1)));
+  const claimMode = parseClaimMode(o.claimMode);
+  const maxUses = claimMode === 'once_all' ? 1 : Math.max(1, Math.min(1000, Math.floor(Number(o.maxUses) || 1)));
+  const days = Math.max(0, Math.min(365, Math.floor(Number(o.days) || 0)));
+  const rewardValue = parseReward(rewardType, o.rewardValue);
+  const codes = [], records = [];
+  for (let i = 0; i < count; ++i) {
+    const r = issueCode('inward', '', rewardType, rewardValue, claimMode, maxUses, days);
+    codes.push(r.code); records.push(r.record);
+  }
+  save();
+  return { codes, records };
 }
 
 function redeemCode(u, rawCode) {
   const code = String(rawCode || '').trim().toUpperCase();
   if (!code) throw new HttpError(400, '请输入兑换码');
-  const out = db.outwardCodes.find(c => c.code === code);
-  if (out) {
-    if (!out.enabled) throw new HttpError(400, '该兑换码已被停用');
-    if (out.expiresAt && Date.now() > out.expiresAt) throw new HttpError(400, '该兑换码已过期');
-    if (out.used >= out.maxUses) throw new HttpError(400, '该兑换码已被领完');
-    if (out.claimedBy && out.claimedBy.includes(u.username)) throw new HttpError(400, '你已经兑换过该码');
-    if (out.rewardType === 'coins') changeCoins(u, Number(out.rewardValue) || 0, '兑换向外码 ' + code);
-    else if (out.rewardType === 'skin') {
-      if (!u.ownedSkins.includes(out.rewardValue)) u.ownedSkins.push(out.rewardValue);
-    }
-    out.used = (out.used || 0) + 1;
-    out.claimedBy = out.claimedBy || [];
-    out.claimedBy.push(u.username);
-    save();
-    return { ok: true, rewardType: out.rewardType, rewardValue: out.rewardValue, user: publicUser(u) };
+  const hash = codeHashOf(code);
+  const hit = db.inwardCodes.map(c => ({ c, kind: 'inward' }))
+    .concat(db.outwardCodes.map(c => ({ c, kind: 'outward' })))
+    .find(x => x.c.codeHash === hash);
+  if (!hit) throw new HttpError(404, '兑换码不存在，请检查字符');
+  const { c, kind } = hit;
+  if (c.enabled === false) throw new HttpError(400, '该兑换码已被停用');
+  if (c.expiresAt && Date.now() > c.expiresAt) throw new HttpError(400, '该兑换码已过期');
+  if (kind === 'outward' && c.creator && keyOf(c.creator) === keyOf(u.username)) {
+    throw new HttpError(400, '不能兑换自己生成的兑换码');
   }
-  const inn = db.inwardCodes.find(c => c.code === code);
-  if (inn) {
-    if (inn.redeemedBy) throw new HttpError(400, '该兑换码已被使用');
-    if (inn.creator.toLowerCase() === u.username.toLowerCase()) throw new HttpError(400, '不能兑换自己生成的兑换码');
-    if (inn.rewardType === 'coins') changeCoins(u, Number(inn.rewardValue) || 0, '兑换向内码 ' + code);
-    else {
-      if (!u.ownedSkins.includes(inn.rewardValue)) u.ownedSkins.push(inn.rewardValue);
-    }
-    inn.redeemedBy = u.username;
-    inn.redeemedAt = Date.now();
-    save();
-    return { ok: true, rewardType: inn.rewardType, rewardValue: inn.rewardValue, user: publicUser(u) };
+  const maxUses = c.claimMode === 'once_all' ? 1 : (c.maxUses || 1);
+  const claimedBy = c.claimedBy || [];
+  if ((c.used || 0) >= maxUses) {
+    throw new HttpError(400, c.claimMode === 'once_all' ? '该兑换码已被领取' : '该兑换码已被领完');
   }
-  throw new HttpError(404, '兑换码不存在，请检查大小写与字符');
+  if (c.claimMode === 'once_per_user' && claimedBy.some(n => keyOf(n) === keyOf(u.username))) {
+    throw new HttpError(400, '你已经兑换过该码');
+  }
+  if (c.rewardType === 'coins') changeCoins(u, Number(c.rewardValue) || 0, kind === 'inward' ? '兑换向内码' : '兑换向外码');
+  else if (!u.ownedSkins.includes(c.rewardValue)) u.ownedSkins.push(c.rewardValue);
+  c.used = (c.used || 0) + 1;
+  c.claimedBy = claimedBy.concat([u.username]);
+  save();
+  return { ok: true, kind, rewardType: c.rewardType, rewardValue: c.rewardValue, user: publicUser(u) };
 }
 
 module.exports = {
   HttpError, DATA_DIR, DEFAULT_SKINS, ADMIN_USERNAME, ADMIN_PASSWORD,
-  load, save, get, publicUser, changeCoins,
+  load, save, get, publicUser, publicCode, changeCoins,
   register, login, userByToken, requireUser, requireAdmin,
-  buyProduct, createInwardCode, redeemCode,
-  hashPassword, randomToken, randomCode, keyOf, normName
+  buyProduct, createOutwardCode, createInwardCode, redeemCode,
+  hashPassword, randomToken, randomCode, codeHashOf, codeMaskOf, keyOf, normName
 };

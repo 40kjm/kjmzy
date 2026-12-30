@@ -8,7 +8,7 @@ const S = {
   chats: { LOBBY: [] }, conversations: [], chatPage: 'chat',
   sse: null, selectedGame: null,
   voiceOn: false, voiceMuted: false, audio: null, micStream: null, node: null,
-  adminTab: 'users', codesTab: 'inward', modal: '',
+  adminTab: 'users', codesTab: 'use', modal: '',
   tutorial: false, selectedCards: [], catanBuild: '', avTeam: [], hintIdx: 0,
   externalGame: null, netCheck: null
 };
@@ -850,64 +850,135 @@ function renderShop() {
   });
 }
 
+function copyText(text) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(() => toast('已复制，请妥善保存')).catch(() => fallbackCopy(text));
+  } else fallbackCopy(text);
+}
+function fallbackCopy(text) {
+  const ta = document.createElement('textarea');
+  ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+  document.body.appendChild(ta); ta.select();
+  try { document.execCommand('copy'); toast('已复制，请妥善保存'); } catch (_) { toast('复制失败，请手动选中复制'); }
+  ta.remove();
+}
+function oneTimeCard(title, codes) {
+  return `<div class="card" style="margin-top:10px;border-color:var(--accent)">
+    <b>⚠️ ${esc(title)}</b>
+    <p class="muted" style="font-size:11px;margin:4px 0 8px">明文兑换码仅此一次显示，关闭、切换或刷新后无法再次查看；服务器只保存哈希，请立即复制发给对方。</p>
+    ${codes.map(c => `<div class="code-box" style="margin-top:4px">${esc(c)}</div>`).join('')}
+    <div class="row" style="margin-top:8px"><button class="btn primary" id="copy-onetime">复制全部兑换码</button></div>
+  </div>`;
+}
+function bindCopyOneTime(codes) {
+  const b = $('copy-onetime');
+  if (b) b.onclick = () => copyText(codes.join('\n'));
+}
+function claimModeLabel(m) {
+  return m === 'once_all' ? '所有人只能领一次' : '每个人只能领一次';
+}
+
 function renderCodes() {
   const tab = S.codesTab;
-  let html = `<div class="tabs" style="max-width:320px">
-    <button class="tab ${tab === 'inward' ? 'active' : ''}" data-codes-tab="inward">向内兑换码（生成）</button>
-    <button class="tab ${tab === 'redeem' ? 'active' : ''}" data-codes-tab="redeem">兑换码使用</button>
+  let html = `<div class="tabs" style="max-width:460px">
+    <button class="tab ${tab === 'use' ? 'active' : ''}" data-codes-tab="use">向内兑换码（用码换积分）</button>
+    <button class="tab ${tab === 'issue' ? 'active' : ''}" data-codes-tab="issue">向外兑换码（用积分换码）</button>
   </div>`;
-  if (tab === 'inward') {
-    html += `<p class="muted" style="font-size:12px">用你自己的小白币或已拥有皮肤生成一次性兑换码发给别人；对方兑换后立即到账，生成者已被扣款，不能自兑。</p>
+  if (tab === 'use') {
+    html += `<p class="muted" style="font-size:12px">收到别人给的兑换码后，在下方输入即可兑换小白币或皮肤；管理员发行的活动码不公开展示码本身。</p>
+      <div class="row"><input id="redeem-input" placeholder="输入向内或向外兑换码，如 TM-IN-XXXX-XX"><button class="btn primary" id="redeem-go">立即兑换</button></div>
+      <div class="section-title">当前可领活动奖励（需持有活动码）</div><div id="out-list" class="grid2"></div>`;
+  } else {
+    html += `<p class="muted" style="font-size:12px">用你自己的小白币或已拥有皮肤生成兑换码发给别人；生成后立即扣款，对方兑换后到账，不能自兑。明文只显示一次。</p>
       <div class="row">
         <select id="in-type"><option value="coins">小白币</option><option value="skin">皮肤</option></select>
-        <input id="in-value" placeholder="小白币数额 或 皮肤ID" value="50">
-        <input id="in-count" type="number" min="1" max="10" value="1" style="max-width:80px" title="生成数量">
+        <input id="in-value" placeholder="每份小白币数额 或 皮肤ID" value="50" style="max-width:180px">
+        <input id="in-count" type="number" min="1" max="10" value="1" style="max-width:80px" title="生成几张码">
+        <select id="in-mode" title="领取模式">
+          <option value="once_all">所有人只能领一次</option>
+          <option value="once_per_user">每个人只能领一次</option>
+        </select>
+        <input id="in-uses" type="number" min="1" max="1000" value="1" style="max-width:90px;display:none" title="每张码最多可被几人各领一次">
         <button class="btn primary" id="in-gen">生成兑换码</button>
       </div>
-      <div class="section-title">我生成的向内兑换码</div>
+      <div class="muted" id="in-cost" style="font-size:12px;margin-top:6px"></div>
+      <div id="codes-onetime"></div>
+      <div class="section-title">我生成的向外兑换码（仅显示编号掩码）</div>
       <div id="in-list" class="grid2"></div>`;
-  } else {
-    html += `<div class="row"><input id="redeem-input" placeholder="输入向外或向内兑换码，如 TM-OUT-XXXX-XX"><button class="btn primary" id="redeem-go">立即兑换</button></div>
-      <div class="section-title">当前可领取的管理员向外兑换码</div><div id="out-list" class="grid2"></div>`;
   }
   $('modal-body').innerHTML = html;
   $('modal-body').querySelectorAll('[data-codes-tab]').forEach(b => b.onclick = () => { S.codesTab = b.dataset.codesTab; renderCodes(); });
-  if (tab === 'inward') {
-    $('in-type').onchange = () => {
-      $('in-value').value = $('in-type').value === 'skin' ? (S.user.ownedSkins.find(s => s !== 'default') || 'neon') : '50';
-    };
-    $('in-gen').onclick = async () => {
-      try {
-        const r = await api('POST', '/api/codes/create-inward', {
-          rewardType: $('in-type').value, value: $('in-value').value, amount: Number($('in-count').value) || 1
-        });
-        updateUser(r.user);
-        toast('生成成功：' + r.codes.join('，'));
-        renderCodes();
-      } catch (e) { toast(e.message); }
-    };
-    api('GET', '/api/codes').then(d => {
-      $('in-list').innerHTML = d.myCodes.length ? d.myCodes.map(c => `
-        <div class="card"><div class="code-box">${esc(c.code)}</div>
-        <p style="margin-top:6px">${c.rewardType === 'coins' ? c.rewardValue + ' 小白币' : '皮肤 ' + esc(c.rewardValue)} · ${c.redeemedBy ? '已被 ' + esc(c.redeemedBy) + ' 兑换' : '未使用'}</p></div>`).join('')
-        : '<div class="muted">还没有生成过兑换码</div>';
-    }).catch(e => toast(e.message));
-  } else {
+  if (tab === 'use') {
     $('redeem-go').onclick = async () => {
       try {
         const r = await api('POST', '/api/codes/redeem', { code: $('redeem-input').value });
         updateUser(r.user);
+        $('redeem-input').value = '';
         toast('兑换成功！获得 ' + (r.rewardType === 'coins' ? r.rewardValue + ' 小白币' : '皮肤 ' + r.rewardValue));
         renderCodes();
       } catch (e) { toast(e.message); }
     };
     api('GET', '/api/codes').then(d => {
-      $('out-list').innerHTML = d.outwardCodes.length ? d.outwardCodes.map(c => `
-        <div class="card"><div class="code-box">${esc(c.code)}</div>
-        <p style="margin-top:6px">${c.rewardType === 'coins' ? c.rewardValue + ' 小白币' : '皮肤 ' + esc(c.rewardValue)} · 剩余 ${Math.max(0, c.maxUses - c.used)}/${c.maxUses} 次</p></div>`).join('')
-        : '<div class="muted">管理员暂未发布向外兑换码</div>';
+      $('out-list').innerHTML = d.inwardOffers.length ? d.inwardOffers.map(c => `
+        <div class="card"><p><b>${c.rewardType === 'coins' ? c.rewardValue + ' 小白币' : '皮肤 ' + esc(c.rewardValue)}</b></p>
+        <p class="muted" style="margin-top:6px">${claimModeLabel(c.claimMode)} · 剩余 ${c.remaining} 次${c.expiresAt ? ' · 截止 ' + new Date(c.expiresAt).toLocaleDateString() : ''}</p></div>`).join('')
+        : '<div class="muted">管理员暂未发布活动兑换码</div>';
     }).catch(e => toast(e.message));
+  } else {
+    const syncForm = () => {
+      const isSkin = $('in-type').value === 'skin';
+      const mode = $('in-mode').value;
+      $('in-uses').style.display = mode === 'once_per_user' ? '' : 'none';
+      if (isSkin) {
+        $('in-mode').value = 'once_all'; $('in-mode').disabled = true;
+        $('in-count').value = 1; $('in-count').disabled = true;
+        $('in-value').value = S.user.ownedSkins.find(s => s !== 'default') || 'neon';
+      } else {
+        $('in-mode').disabled = false; $('in-count').disabled = false;
+      }
+      const val = Math.max(0, Math.floor(Number($('in-value').value) || 0));
+      const count = Math.max(1, Math.floor(Number($('in-count').value) || 1));
+      const uses = $('in-mode').value === 'once_all' ? 1 : Math.max(1, Math.floor(Number($('in-uses').value) || 1));
+      $('in-cost').textContent = isSkin
+        ? '消耗已拥有的该皮肤 1 份 · 全服仅一人可领'
+        : `合计花费 ${val * count * uses} 小白币（每份 ${val} × ${count} 张 × 可领 ${uses} 人次）`;
+    };
+    $('in-type').onchange = syncForm;
+    $('in-mode').onchange = syncForm;
+    $('in-value').oninput = syncForm;
+    $('in-count').oninput = syncForm;
+    $('in-uses').oninput = syncForm;
+    syncForm();
+    $('in-gen').onclick = async () => {
+      try {
+        const r = await api('POST', '/api/codes/create-outward', {
+          rewardType: $('in-type').value, value: $('in-value').value,
+          amount: Number($('in-count').value) || 1,
+          claimMode: $('in-mode').value,
+          maxUses: Number($('in-uses').value) || 1
+        });
+        updateUser(r.user);
+        $('codes-onetime').innerHTML = oneTimeCard('新兑换码（仅显示一次）', r.codes);
+        bindCopyOneTime(r.codes);
+        toast('已生成 ' + r.codes.length + ' 张' + ($('in-type').value === 'coins' ? '，花费 ' + r.cost + ' 小白币' : '，已扣除皮肤') + '（仅显示一次）');
+        loadMyCodes();
+      } catch (e) { toast(e.message); }
+    };
+    loadMyCodes();
   }
+}
+function loadMyCodes() {
+  const el = $('in-list');
+  if (!el) return;
+  api('GET', '/api/codes').then(d => {
+    if (!$('in-list')) return;
+    $('in-list').innerHTML = d.myCodes.length ? d.myCodes.map(c => {
+      const max = c.claimMode === 'once_all' ? 1 : (c.maxUses || 1);
+      const left = Math.max(0, max - (c.used || 0));
+      return `<div class="card"><div class="code-box">${esc(c.codeMask)}</div>
+        <p style="margin-top:6px">${c.rewardType === 'coins' ? c.rewardValue + ' 小白币' : '皮肤 ' + esc(c.rewardValue)} · ${claimModeLabel(c.claimMode)} · 剩余 ${left}/${max} 次</p></div>`;
+    }).join('') : '<div class="muted">还没有生成过兑换码</div>';
+  }).catch(e => toast(e.message));
 }
 
 function renderAccount() {
@@ -951,7 +1022,7 @@ function renderAccount() {
 function renderAdmin() {
   const tab = S.adminTab;
   let html = `<div class="tabs" style="max-width:520px">
-    ${[['users','用户与小白币'],['products','皮肤与价格'],['codes','向外兑换码'],['settings','经济参数']].map(([k, label]) =>
+    ${[['users','用户与小白币'],['products','皮肤与价格'],['codes','向内兑换码发行'],['settings','经济参数']].map(([k, label]) =>
       `<button class="tab ${tab === k ? 'active' : ''}" data-admin-tab="${k}">${label}</button>`).join('')}
   </div><div id="admin-pane"></div>`;
   $('modal-body').innerHTML = html;
@@ -1014,43 +1085,56 @@ function renderAdmin() {
         catch (e) { toast(e.message); }
       };
     } else if (tab === 'codes') {
-      pane.innerHTML = `<div class="section-title">生成向外兑换码（发给玩家，管理员发行）</div>
+      pane.innerHTML = `<div class="section-title">发行向内兑换码（玩家用码换积分，免费发行）</div>
         <div class="row">
           <select id="oc-type"><option value="coins">小白币</option><option value="skin">皮肤</option></select>
           <input id="oc-value" placeholder="币数或皮肤ID" value="100" style="max-width:150px">
-          <input id="oc-count" type="number" min="1" max="50" value="1" style="max-width:80px" title="生成几个码">
-          <input id="oc-uses" type="number" min="1" max="1000" value="1" style="max-width:90px" title="每码可领次数">
+          <input id="oc-count" type="number" min="1" max="50" value="1" style="max-width:80px" title="生成几张码">
+          <select id="oc-mode" title="领取模式">
+            <option value="once_all">所有人只能领一次</option>
+            <option value="once_per_user">每个人只能领一次</option>
+          </select>
+          <input id="oc-uses" type="number" min="1" max="1000" value="1" style="max-width:90px;display:none" title="每张码最多可被几人各领一次">
           <input id="oc-days" type="number" min="0" max="365" value="7" style="max-width:80px" title="有效天数，0=不限">
           <button class="btn primary" id="oc-gen">生成兑换码</button>
         </div>
         <div id="oc-result"></div>
-        <div class="section-title">已发行向外兑换码</div>
-        <table class="table"><tr><th>兑换码</th><th>奖励</th><th>进度</th><th>状态</th><th>操作</th></tr>
-        ${d.outwardCodes.map(c => `<tr><td class="code-box" style="padding:3px 6px">${esc(c.code)}</td>
+        <div class="section-title">已发行向内兑换码（仅显示编号掩码）</div>
+        <table class="table"><tr><th>编号掩码</th><th>奖励</th><th>领取模式</th><th>进度</th><th>状态</th><th>操作</th></tr>
+        ${d.inwardCodes.map(c => {
+          const max = c.claimMode === 'once_all' ? 1 : (c.maxUses || 1);
+          return `<tr><td class="code-box" style="padding:3px 6px">${esc(c.codeMask)}</td>
           <td>${c.rewardType === 'coins' ? c.rewardValue + ' 小白币' : '皮肤 ' + esc(c.rewardValue)}</td>
-          <td>${c.used}/${c.maxUses}</td><td>${c.enabled ? '启用' : '停用'}</td>
-          <td><button class="mini-btn oc-toggle" data-code="${esc(c.code)}">${c.enabled ? '停用' : '启用'}</button></td></tr>`).join('')}</table>
-        <div class="section-title">玩家向内兑换码（消耗自己资产生成）</div>
-        <table class="table"><tr><th>兑换码</th><th>生成者</th><th>奖励</th><th>状态</th></tr>
-        ${d.inwardCodes.map(c => `<tr><td>${esc(c.code)}</td><td>${esc(c.creator)}</td>
+          <td>${claimModeLabel(c.claimMode)}</td>
+          <td>${c.used || 0}/${max}</td><td>${c.enabled ? '启用' : '停用'}</td>
+          <td><button class="mini-btn oc-toggle" data-id="${esc(c.id)}">${c.enabled ? '停用' : '启用'}</button></td></tr>`;
+        }).join('')}</table>
+        <div class="section-title">玩家向外兑换码（用积分换码，仅显示编号掩码）</div>
+        <table class="table"><tr><th>编号掩码</th><th>生成者</th><th>奖励</th><th>领取模式</th><th>进度</th></tr>
+        ${d.outwardCodes.map(c => {
+          const max = c.claimMode === 'once_all' ? 1 : (c.maxUses || 1);
+          return `<tr><td>${esc(c.codeMask)}</td><td>${esc(c.creator || '')}</td>
           <td>${c.rewardType === 'coins' ? c.rewardValue + ' 小白币' : '皮肤 ' + esc(c.rewardValue)}</td>
-          <td>${c.redeemedBy ? '已由 ' + esc(c.redeemedBy) + ' 兑换' : '未使用'}</td></tr>`).join('')}</table>`;
-      $('oc-type').onchange = () => {
-        $('oc-value').value = $('oc-type').value === 'skin' ? 'neon' : '100';
-      };
+          <td>${claimModeLabel(c.claimMode)}</td>
+          <td>${c.used || 0}/${max}</td></tr>`;
+        }).join('')}</table>`;
+      $('oc-type').onchange = () => { $('oc-value').value = $('oc-type').value === 'skin' ? 'neon' : '100'; };
+      $('oc-mode').onchange = () => { $('oc-uses').style.display = $('oc-mode').value === 'once_per_user' ? '' : 'none'; };
       $('oc-gen').onclick = async () => {
         try {
-          const r = await api('POST', '/api/admin/codes/outward', {
+          const r = await api('POST', '/api/admin/codes/inward', {
             rewardType: $('oc-type').value, rewardValue: $('oc-value').value,
-            count: Number($('oc-count').value) || 1, maxUses: Number($('oc-uses').value) || 1,
+            count: Number($('oc-count').value) || 1,
+            claimMode: $('oc-mode').value, maxUses: Number($('oc-uses').value) || 1,
             days: Number($('oc-days').value) || 0
           });
-          $('oc-result').innerHTML = `<div class="card" style="margin-top:10px"><b>新兑换码：</b>${r.codes.map(c => `<div class="code-box" style="margin-top:4px">${esc(c)}</div>`).join('')}</div>`;
-          toast('兑换码已生成'); renderAdmin();
+          $('oc-result').innerHTML = oneTimeCard('新兑换码（仅显示一次）', r.codes);
+          bindCopyOneTime(r.codes);
+          toast('已生成 ' + r.codes.length + ' 张，切换标签后可查看掩码列表');
         } catch (e) { toast(e.message); }
       };
       pane.querySelectorAll('.oc-toggle').forEach(b => b.onclick = async () => {
-        try { await api('POST', '/api/admin/codes/toggle', { code: b.dataset.code }); toast('已更新状态'); renderAdmin(); }
+        try { await api('POST', '/api/admin/codes/toggle', { id: b.dataset.id }); toast('已更新状态'); renderAdmin(); }
         catch (e) { toast(e.message); }
       });
     } else if (tab === 'settings') {
