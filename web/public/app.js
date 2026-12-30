@@ -223,11 +223,21 @@ function showChat() {
   refreshConversations();
   renderChatPage();
 }
+function openExternalTab(url) {
+  const u = String(url || '');
+  if (!u) return;
+  const browser = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Browser;
+  if (window.Capacitor && window.Capacitor.getPlatform && window.Capacitor.getPlatform() === 'android' && browser) {
+    browser.open({ url: u }).catch(() => { location.href = u; });
+  } else {
+    window.open(u, '_blank', 'noopener');
+  }
+}
 function openShanhe(url, game) {
   const g = game || S.games.find(x => x.external === url) || { id:'shanhe', name:'山河沙盘', external:'https://shanheshapan.us.ci/', netMode:'p2p' };
   S.externalGame = g;
   if (g.externalMode === 'newtab') {
-    window.open(g.external, '_blank', 'noopener');
+    openExternalTab(g.external);
     toast('该站登录需在独立窗口完成，已为你新开页面');
     return;
   }
@@ -1540,7 +1550,7 @@ $('btn-logout').onclick = () => {
 $('btn-shanhe-back').onclick = showPicker;
 $('btn-shanhe-guide').onclick = () => externalGuide(S.externalGame);
 $('btn-shanhe-netcheck').onclick = runNetCheck;
-$('btn-shanhe-new').onclick = () => window.open((S.externalGame && S.externalGame.external) || 'https://shanheshapan.us.ci/', '_blank', 'noopener');
+$('btn-shanhe-new').onclick = () => openExternalTab((S.externalGame && S.externalGame.external) || 'https://shanheshapan.us.ci/');
 $('btn-picker').onclick = showPicker;
 $('btn-enter-lobby').onclick = showLobby;
 $('btn-shop').onclick = () => openModal('shop', '皮肤商城');
@@ -1722,7 +1732,7 @@ $('btn-embed-reload').onclick = () => {
   S.embedLoadTimer = setTimeout(() => $('embed-loading').classList.remove('hidden'), 10000);
 };
 $('btn-embed-new').onclick = () => {
-  window.open((S.externalGame && S.externalGame.external) || 'https://shanheshapan.us.ci/', '_blank', 'noopener');
+  openExternalTab((S.externalGame && S.externalGame.external) || 'https://shanheshapan.us.ci/');
 };
 
 // 启动：已登录则自动恢复会话并自动连接后端（无需用户设置联机）

@@ -1,0 +1,16 @@
+{
+  "name": "科技喵桌游",
+  "short_name": "科技喵桌游",
+  "description": "全平台联机桌游平台：斗地主、卡坦岛、车票之旅、阿瓦隆、骰子工坊及多款内嵌桌游",
+  "lang": "zh-CN",
+  "start_url": "/?sharecode=D2YIHDXHKW",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#070d1a",
+  "theme_color": "#0b1730",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

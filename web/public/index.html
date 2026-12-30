@@ -4,11 +4,18 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>科技喵桌游 · 联机桌游平台</title>
+  <meta name="theme-color" content="#0b1730">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="科技喵桌游">
   <link rel="icon" href="/favicon.ico">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <link rel="manifest" href="/manifest.webmanifest">
   <meta property="og:image" content="/assets/cover.jpg">
   <script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
-  <link rel="stylesheet" href="/style.css?v=20261230d">
-  <link rel="stylesheet" href="/game_ui.css?v=20261230d">
+  <link rel="stylesheet" href="/style.css?v=20261230e">
+  <link rel="stylesheet" href="/game_ui.css?v=20261230e">
 </head>
 <body>
   <canvas id="starfield"></canvas>
@@ -239,9 +246,14 @@
   </div>
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/fx.js?v=20261230d"></script>
-  <script src="/game_ui.js?v=20261230d"></script>
-  <script src="/visual.js?v=20261230d"></script>
-  <script src="/app.js?v=20261230d"></script>
+  <script src="/fx.js?v=20261230e"></script>
+  <script src="/game_ui.js?v=20261230e"></script>
+  <script src="/visual.js?v=20261230e"></script>
+  <script src="/app.js?v=20261230e"></script>
+  <script>
+    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+      navigator.serviceWorker.register('/service-worker.js').catch(() => {});
+    }
+  </script>
 </body>
 </html>

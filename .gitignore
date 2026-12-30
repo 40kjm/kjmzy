@@ -18,3 +18,13 @@ _layout_*.html
 Thumbs.db
 __pycache__/
 node_modules/
+# Android / Capacitor 构建产物与签名
+mobile/android/.gradle/
+mobile/android/build/
+mobile/android/app/build/
+mobile/android/local.properties
+mobile/www/
+*.apk
+*.aab
+*.jks
+*.keystore

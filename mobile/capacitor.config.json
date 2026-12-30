@@ -1,0 +1,29 @@
+{
+  "appId": "com.techmeow.boardgame",
+  "appName": "科技喵桌游",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "server": {
+    "url": "https://techmeow-boardgame.app.workbuddy.host/?sharecode=D2YIHDXHKW",
+    "androidScheme": "https",
+    "cleartext": false,
+    "allowNavigation": [
+      "techmeow-boardgame.app.workbuddy.host",
+      "*.workbuddy.host",
+      "shanheshapan.us.ci",
+      "game.hullqin.cn",
+      "playstrategy.org",
+      "webclient.pokerth.net",
+      "lijianming0705-ai.github.io",
+      "slg.yuntianyou.cc",
+      "accounts.google.com",
+      "github.com",
+      "*.github.com"
+    ]
+  },
+  "android": {
+    "backgroundColor": "#070d1a",
+    "allowMixedContent": false,
+    "captureConsole": false
+  }
+}
