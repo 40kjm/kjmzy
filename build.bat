@@ -43,7 +43,20 @@ echo [3/5] 编译发版自检 release_check.exe ...
 "%CXX%" -std=c++14 -O2 -o build\release_check.exe tools\release_check.cpp
 if errorlevel 1 goto failed
 
-echo [5/5] 打包更新包 build\release\TechMeowBoardGame-%VER%.zip ...
+if defined WEBVIEW2_SDK_DIR if exist "%WEBVIEW2_SDK_DIR%\WebView2.h" (
+  echo [4/5] 编译 Windows WebView2 下载版（直连线上后端）...
+  "%CXX%" -std=c++14 -O2 -mwindows -I"%WEBVIEW2_SDK_DIR%" -I src -o build\TechMeowLauncher.exe ^
+    src\main_webview.cpp build\app_res.o -Lbuild -lWebView2Loader -lole32 -lshell32 -lshlwapi -luuid
+  if errorlevel 1 goto failed
+  copy /Y "%WEBVIEW2_SDK_DIR%\..\WebView2Loader.dll" build\WebView2Loader.dll >nul
+  if not exist build\release\stage_webview mkdir build\release\stage_webview
+  copy /Y build\TechMeowLauncher.exe build\release\stage_webview\科技喵桌游.exe >nul
+  copy /Y build\WebView2Loader.dll build\release\stage_webview\WebView2Loader.dll >nul
+  powershell -NoProfile -Command "Compress-Archive -Force -Path 'build\release\stage_webview\*' -DestinationPath 'build\release\TechMeowBoardGame-%VER%-win64.zip'" >nul
+  if errorlevel 1 goto failed
+)
+
+echo [6/5] 打包更新包 build\release\TechMeowBoardGame-%VER%.zip ...
 if not exist build\release\stage\data mkdir build\release\stage\data
 copy /Y build\TechMeowBoardGame.exe build\release\stage\TechMeowBoardGame.exe >nul
 copy /Y build\data\changelog.json build\release\stage\data\changelog.json >nul
