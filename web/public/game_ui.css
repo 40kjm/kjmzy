@@ -286,3 +286,7 @@ body.immersive-embed #shanhe-frame { flex:1 1 0; height:100%; margin:0; border:0
 .stage-hint { white-space:pre-line; font-size:11px; color:var(--muted); line-height:1.7; margin-bottom:8px; }
 /* 对局时物资改由侧边「🎒物资」浮层查看，底栏留给退出与聊天浮窗 */
 .lobby-view.in-game .visual-stage.gskin-catan .catan-res { display:none !important; }
+/* 外嵌中文桌游：右侧仅保留「💰结算」小按钮，点击弹出经济面板 */
+body.immersive-embed .side-rail { display:flex !important; }
+body.immersive-embed #side-rail .rail-btn:not(#rail-embed) { display:none; }
+body.immersive-embed #side-popover { z-index:30; }

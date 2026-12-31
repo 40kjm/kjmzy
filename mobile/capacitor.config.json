@@ -10,15 +10,11 @@
     "allowNavigation": [
       "techmeow-boardgame.app.workbuddy.host",
       "*.workbuddy.host",
-      "shanheshapan.us.ci",
       "game.hullqin.cn",
-      "playstrategy.org",
-      "webclient.pokerth.net",
-      "lijianming0705-ai.github.io",
-      "slg.yuntianyou.cc",
-      "accounts.google.com",
-      "github.com",
-      "*.github.com"
+      "*.myqcloud.com",
+      "qixuanchu.com",
+      "*.qixuanchu.com",
+      "*.chatgpt.site"
     ]
   },
   "android": {

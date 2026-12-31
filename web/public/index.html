@@ -14,8 +14,8 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <meta property="og:image" content="/assets/cover.jpg">
   <script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
-  <link rel="stylesheet" href="/style.css?v=20261230e">
-  <link rel="stylesheet" href="/game_ui.css?v=20261230e">
+  <link rel="stylesheet" href="/style.css?v=20261231a">
+  <link rel="stylesheet" href="/game_ui.css?v=20261231a">
 </head>
 <body>
   <canvas id="starfield"></canvas>
@@ -133,6 +133,7 @@
           <button class="rail-btn" data-panel="dev" title="发展卡与装备">🃏<span>卡牌</span></button>
           <button class="rail-btn" data-panel="log" title="对局日志">📜<span>日志</span></button>
           <button class="rail-btn" data-panel="chat" title="聊天浮窗">💬<span>聊天</span></button>
+          <button class="rail-btn hidden" id="rail-embed" data-panel="embed" title="小白币结算与退出">💰<span>结算</span></button>
           <button class="rail-btn" data-panel="layout" title="布局与操作设置">⚙️<span>设置</span></button>
           <button class="rail-btn rail-exit" data-panel="exit" title="退出房间">🚪<span>退出</span></button>
         </div>
@@ -246,10 +247,10 @@
   </div>
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/fx.js?v=20261230e"></script>
-  <script src="/game_ui.js?v=20261230e"></script>
-  <script src="/visual.js?v=20261230e"></script>
-  <script src="/app.js?v=20261230e"></script>
+  <script src="/fx.js?v=20261231a"></script>
+  <script src="/game_ui.js?v=20261231a"></script>
+  <script src="/visual.js?v=20261231a"></script>
+  <script src="/app.js?v=20261231a"></script>
   <script>
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       navigator.serviceWorker.register('/service-worker.js').catch(() => {});

@@ -94,7 +94,8 @@ function applyLayoutMode() {
   document.body.classList.toggle('immersive-embed', inEmbed);
   $('top-peek-btn').classList.toggle('hidden', !(inGame && S.topbarMode === 'button'));
   $('embed-peek-btn').classList.toggle('hidden', !(inEmbed && S.topbarMode === 'button'));
-  $('side-rail').classList.toggle('hidden', !inGame);
+  $('side-rail').classList.toggle('hidden', !inGame && !inEmbed);
+  if ($('rail-embed')) $('rail-embed').classList.toggle('hidden', !inEmbed);
   $('map-hud').classList.toggle('hidden', !inGame);
   if (S.topbarMode === 'always') document.body.classList.add('top-hover');
   else if (!inGame && !inEmbed) document.body.classList.remove('top-hover');
@@ -190,6 +191,8 @@ function closeShanheFrame() {
   if (f && f.getAttribute('src')) f.removeAttribute('src'); // 离开时停止原版页面运行
   if (S.embedLoadTimer) { clearTimeout(S.embedLoadTimer); S.embedLoadTimer = null; }
   $('embed-loading').classList.add('hidden');
+  S.embedRoom = null;
+  closeSidePanel();
 }
 function showPicker() {
   $('view-picker').classList.remove('hidden');
@@ -234,11 +237,13 @@ function openExternalTab(url) {
   }
 }
 function openShanhe(url, game) {
-  const g = game || S.games.find(x => x.external === url) || { id:'shanhe', name:'山河沙盘', external:'https://shanheshapan.us.ci/', netMode:'p2p' };
+  const g = game || S.games.find(x => x.external === url) || S.games.find(x => x.id === 'hullqin');
+  if (!g) return;
   S.externalGame = g;
+  S.embedRoom = null;
   if (g.externalMode === 'newtab') {
     openExternalTab(g.external);
-    toast('该站登录需在独立窗口完成，已为你新开页面');
+    toast('已在新窗口打开');
     return;
   }
   $('view-picker').classList.add('hidden');
@@ -246,9 +251,10 @@ function openShanhe(url, game) {
   $('view-chat').classList.add('hidden');
   $('view-shanhe').classList.remove('hidden');
   applyLayoutMode();
+  const st = S.settings || {};
   $('external-title').textContent = (g.icon ? g.icon + ' ' : '') + g.name;
-  $('external-note').textContent = (g.netLabel || '原版内嵌') + ' · 不扣小白币';
-  $('btn-shanhe-netcheck').classList.toggle('hidden', g.id !== 'shanhe');
+  $('external-note').textContent = `${g.netLabel || '中文联机'} · 开房 -${st.roomCost || 0} · 胜利 +${st.gameReward || 0} · 参与 +${st.participateReward || 0} · 中途退出 -${st.leavePenalty || 0}`;
+  $('btn-shanhe-netcheck').classList.add('hidden');
   const frame = $('shanhe-frame');
   frame.title = g.name;
   $('embed-loading').classList.remove('hidden');
@@ -258,6 +264,59 @@ function openShanhe(url, game) {
   }, 10000);
   frame.src = url || g.external;
   S.chatPage = 'shanhe';
+  // 平台侧开房：扣开房费并记流水，结算/退出走平台经济系统
+  api('POST', '/api/embed/rooms', { gameId: g.id }).then(r => {
+    if (S.externalGame !== g) return;
+    S.embedRoom = r;
+    syncMe();
+    if (!$('side-popover').classList.contains('hidden')) renderEmbedPanel();
+  }).catch(e => toast(e.message));
+}
+
+// 外嵌中文桌游的经济面板：开房费/胜负结算/中途罚金全部走平台规则
+function renderEmbedPanel() {
+  const r = S.embedRoom;
+  const body = $('pop-body');
+  if (!body || !r) {
+    body.innerHTML = '<p class="muted">正在创建平台房间…</p>';
+    return;
+  }
+  $('pop-title').textContent = '💰 小白币结算';
+  const st = S.settings || {};
+  const inRoom = r.players.includes(S.user && S.user.username);
+  const opts = r.players.map(p => `<option value="${esc(p)}">${esc(p)}</option>`).join('');
+  body.innerHTML = `
+    <div class="stage-hint">房间号 <b>${esc(r.id)}</b> · ${esc(r.gameName)}<br>
+    开房 -${r.paidRoomCost || 0} · 胜利 +${st.gameReward || 0} · 参与 +${st.participateReward || 0} · 中途退出 -${st.leavePenalty || 0}<br>
+    第三方站点不提供结果接口，胜负由在场玩家投票确认（过半生效）。</div>
+    <div class="section-title">本局玩家</div>
+    <p class="muted">${r.players.map(p => esc(p)).join('、') || '（无人）'}</p>
+    ${r.settled ? `<p class="muted">已结算：${r.winner === 'draw' ? '平局' : esc(r.winner || '')}</p>` : ''}
+    ${!r.settled && inRoom ? `<div class="section-title">结算本局</div>
+      <select id="embed-winner"><option value="draw">平局（仅发参与奖）</option>${opts}</select>
+      <div class="row" style="margin-top:8px"><button class="btn primary" id="embed-settle">确认并领取奖励</button></div>` : ''}
+    ${!r.settled && inRoom ? `<div class="section-title">中途退出</div>
+      <button class="btn" id="embed-leave">🚪 退出本局（-${st.leavePenalty || 0} 小白币）</button>` : ''}`;
+  const sb = $('embed-settle');
+  if (sb) sb.onclick = async () => {
+    try {
+      const res = await api('POST', `/api/embed/rooms/${r.id}/settle`, { winner: $('embed-winner').value });
+      S.embedRoom = res; syncMe(); renderEmbedPanel();
+      toast(res.settled ? '结算完成，小白币已发放' : `已记录你的结算投票（还需 ${res.need || 2} 人确认）`);
+    } catch (e) { toast(e.message); }
+  };
+  const lb = $('embed-leave');
+  if (lb) lb.onclick = () => leaveEmbedRoom();
+}
+function leaveEmbedRoom() {
+  const r = S.embedRoom;
+  if (!r || r.settled) return;
+  const fee = Number(S.settings.leavePenalty) || 0;
+  if (!confirm(fee > 0 ? `中途退出将扣除 ${fee} 小白币，确定吗？` : '确定退出本局吗？')) return;
+  api('POST', `/api/embed/rooms/${r.id}/leave`).then(res => {
+    S.embedRoom = res; syncMe(); closeSidePanel();
+    toast(fee > 0 ? `已退出，扣除 ${fee} 小白币` : '已退出本局');
+  }).catch(e => toast(e.message));
 }
 
 // ---------- 山河沙盘跨网直连自检（只探测本机 NAT，不改动内嵌网页） ----------
@@ -359,9 +418,9 @@ function connectSse() {
 
 // ---------- 选游页 ----------
 function externalGuide(game) {
-  const g = game || S.externalGame || S.games.find(x => x.id === 'shanhe') || {};
-  const key = g.guide || 'shanhe_guide';
-  openModal(key, (g.name || '山河沙盘') + ' · 玩法说明');
+  const g = game || S.externalGame || S.games.find(x => x.id === 'hullqin') || {};
+  const key = g.guide || 'hullqin_guide';
+  openModal(key, (g.name || '中文桌游合集') + ' · 玩法说明');
 }
 function renderPicker() {
   const wrap = $('game-cards');
@@ -372,7 +431,7 @@ function renderPicker() {
       <h3>${esc(g.name)}</h3>
       <p>${esc(g.desc || '')}</p>
       <div class="card-meta">
-        <span>${ext ? esc(g.netLabel || '原版内嵌 · 不扣小白币') : `${g.minPlayers}-${g.maxPlayers} 人 · 开房 -${S.settings.roomCost || 0} 🪙`}</span>
+        <span>${ext ? esc(g.netLabel || '中文 · 免注册 · 服务器中转跨网') : `${g.minPlayers}-${g.maxPlayers} 人 · 开房 -${S.settings.roomCost || 0} 🪙`}</span>
         <span class="badge ${g.status === 'ready' ? 'ready' : 'coming'}">${ext ? (g.externalMode === 'newtab' ? '独立窗口' : '进入即玩') : g.status === 'ready' ? '可进入' : '待接入'}</span>
       </div>
       ${g.status === 'ready' ? `<div class="card-actions">
@@ -538,7 +597,7 @@ const CATAN_RES = ['wood','brick','wool','grain','ore'];
 const CATAN_ICON = { wood:'🪵', brick:'🧱', wool:'🐑', grain:'🌾', ore:'⛏️' };
 const CATAN_CN = { wood:'木头', brick:'砖块', wool:'羊毛', grain:'麦子', ore:'矿石' };
 const PANEL_TITLES = { res:'🎒 物资与状态', act:'🏗️ 行动与建造', trade:'🤝 交易', dev:'🃏 卡牌与装备',
-  log:'📜 对局日志', layout:'⚙️ 布局与操作', chat:'💬 聊天浮窗' };
+  log:'📜 对局日志', layout:'⚙️ 布局与操作', chat:'💬 聊天浮窗', embed:'💰 小白币结算' };
 
 function resetTradeDraft() { S.tradeDraft = { give:{}, want:{}, to:'ALL' }; }
 function closeSidePanel() {
@@ -660,7 +719,9 @@ function readTheme(box) {
 }
 function renderPopover() {
   const v = S.view, name = S.sidePanel, body = $('pop-body');
-  if (!v || !name || !body) return;
+  if (!name || !body) return;
+  if (name === 'embed') { renderEmbedPanel(); return; }
+  if (!v) return;
   $('pop-title').textContent = PANEL_TITLES[name] || '面板';
   if (S.actHome && $('stage-actions').parentNode !== S.actHome && name !== 'act') S.actHome.appendChild($('stage-actions'));
   if (name === 'act') {
@@ -1054,62 +1115,18 @@ function renderModal() {
   else if (S.modal === 'codes') renderCodes();
   else if (S.modal === 'account') renderAccount();
   else if (S.modal === 'admin') renderAdmin();
-  else if (S.modal === 'shanhe_guide') {
+  else if (S.modal === 'hullqin_guide' || S.modal === 'boardgame_hub_guide') {
+    const isHub = S.modal === 'boardgame_hub_guide';
+    const st = S.settings || {};
     $('modal-body').innerHTML = `
       <p style="line-height:1.9;font-size:13px">
-        《山河沙盘》为本平台<strong>原版内嵌</strong>的完整策略网页游戏，保留其原始规则、画风与联机体系。<br><br>
-        · 点击「进入山河沙盘」即可在全屏窗口内直接游玩，也可点右上角「新窗口打开」。<br>
-        · 进入后按页面引导创建原站账号或登录，内置新手教程与沙盘推演说明。<br>
-        · <strong>跨网联机说明</strong>：原版采用 WebRTC 点对点直连（3 个 STUN，无 TURN 中继）+ 原站 HTTP 信令，不同网络<strong>有机会直连</strong>，但在对称 NAT / 校园网 / 公司网 / 手机大内网下常失败；此时建议两台设备连同一 Wi-Fi、一台开手机热点，或在原版「手动联机」中整段粘贴 SH1 邀请码/回复码。也可点顶栏「跨网联机自检」先测本机网络。<br>
-        · 想要<strong>稳定跨网联机</strong>，推荐同页的《HullQin 桌游合集》《三国 SLG》《PlayStrategy》或本平台五款服务端权威桌游，消息全部经服务器中转，不受 NAT 影响。<br>
-        · 原站账号、存档、联机房间与科技喵的小白币/账户体系各自独立，不互相扣费。<br>
-        · 想返回本平台，点左上角「← 返回选游」即可。
-      </p>`;
-  }
-  else if (S.modal === 'hullqin_guide') {
-    $('modal-body').innerHTML = `
-      <p style="line-height:1.9;font-size:13px">
-        《HullQin 桌游合集》是纯网页联机桌游平台，<strong>70+ 款真正能玩的桌游</strong>，无广告、免下载，服务器中转，不同网络可建房邀好友同玩。<br><br>
-        · 聚会热门：UNO、狼人杀、一夜狼、谁是卧底、阿瓦隆、行动代号、德国心脏病、爆炸猫、情书、骗子酒馆、拉密、卡坦岛、璀璨宝石、花砖物语、卡卡颂、铁路环游、七大奇迹、飞行棋、大富翁、斗地主……<br>
-        · 棋类：五子棋、围棋、中国象棋、国际象棋、跳棋、黑白棋、军棋、日本将棋、双陆棋等。<br>
-        · 进入后选游戏 → 创建房间 → 把房间号/邀请链接发给朋友即可；不消耗小白币，有独立平台账号体系。<br>
-        · 返回点左上角「← 返回选游」。
-      </p>`;
-  }
-  else if (S.modal === 'playstrategy_guide') {
-    $('modal-body').innerHTML = `
-      <p style="line-height:1.9;font-size:13px">
-        《PlayStrategy》是开源免费棋类大厅（Lichess 分支），覆盖 <strong>40+ 种双人棋类与变体</strong>，可挑战 AI，也可跨网实时匹配或约朋友对弈。<br><br>
-        · 国际象棋及 10 种变体、中国象棋、围棋、将棋、黑白棋、五子棋/连珠、双陆棋、播棋、跳棋及多种地区规则等。<br>
-        · 无需下载，部分玩法支持免登录试玩；注册后保存等级分与对局记录。<br>
-        · 独立账号体系，不消耗小白币；返回点左上角「← 返回选游」。
-      </p>`;
-  }
-  else if (S.modal === 'pokerth_guide') {
-    $('modal-body').innerHTML = `
-      <p style="line-height:1.9;font-size:13px">
-        《PokerTH 德州扑克网页版》是 GPL 开源、无广告无真钱的德州扑克，纯浏览器即玩，仅使用游戏筹码。<br><br>
-        · 「本地 / 训练」模式可离线与 AI 打完整锦标赛，无需注册；<br>
-        · 登录官方网络 pokerth.net（可访客身份）可与全球玩家对战，或在大厅点「邀请好友」生成链接，朋友点开即落座同一牌桌，不同网络也能玩；<br>
-        · 支持 83 种语言；独立账号体系，不消耗小白币；返回点左上角「← 返回选游」。
-      </p>`;
-  }
-  else if (S.modal === 'chinaciv_guide') {
-    $('modal-body').innerHTML = `
-      <p style="line-height:1.9;font-size:13px">
-        《华夏文明 ChinaCiv》是 MIT 开源、零依赖的中国五千年 4X 回合制策略网页游戏，本平台直接内嵌官方发布页。<br><br>
-        · 标准中国六角舆图（含 34 省级政区、286 郡府、103 条河流），夏启通史、战国七雄、大唐盛世、大明海陆四大剧本。<br>
-        · 建城、科研、奇观、诏书、A* 寻路与 AI 对手，单机离线也能推演，不消耗小白币。<br>
-        · 返回点左上角「← 返回选游」。
-      </p>`;
-  }
-  else if (S.modal === 'slg_guide') {
-    $('modal-body').innerHTML = `
-      <p style="line-height:1.9;font-size:13px">
-        《三国 SLG · 跨网沙盘》是全服实时在线的三国策略沙盘，<strong>服务器权威 + WebSocket 中转</strong>，不同网络、不同运营商都能进同一服同玩。<br><br>
-        · 51 座三国历史固定城、1000×1000 世界大地图、45 名名将、8 种专属兵、战争迷雾与联盟国战。<br>
-        · 原生支持把自己的 AI Agent 接入战局（游戏内「复制给 AI」一键获取协议与令牌，也可装 <code>npx slg-mcp</code>）；不接入 AI 也能纯手动玩。<br>
-        · 该服有独立账号体系（Google / GitHub 一键登录），第三方登录无法在 iframe 中完成跳转，因此点「新窗口打开 ↗」在独立标签页登录游玩；与科技喵小白币/账户互不扣费。
+        ${isHub
+          ? '《同桌 · 中文桌游》内含阿瓦隆、卡坦岛、三国杀、世界之旅，房间码邀请，昵称进房，服务端权威判定。'
+          : '《中文桌游合集》收录 <strong>70+ 款全中文联机桌游</strong>：狼人杀、阿瓦隆、卡坦岛、璀璨宝石、铁路环游、UNO、卡卡颂、七大奇迹、大富翁、谁是卧底、行动代号、飞行棋……无广告，WebSocket 服务器中转，异地稳定联机。'}<br><br>
+        · <strong>免复杂注册</strong>：原站不需要手机号、邮箱或第三方账号，选游戏 → 建房 → 把房间号发给朋友即可同玩。<br>
+        · <strong>兼容小白币经济</strong>：进入时平台自动开房扣 ${st.roomCost || 0} 币（记流水），对局结束点右侧「💰 结算」选胜者，过半玩家确认后自动发胜利 +${st.gameReward || 0}、参与 +${st.participateReward || 0} 币；中途退出/关页扣 ${st.leavePenalty || 0} 币。第三方站点不提供胜负接口，因此胜负由玩家投票确认，不自动抓取对局数据。<br>
+        · 账户、小白币、红包、皮肤、兑换码、聊天全部沿用科技喵原有体系。<br>
+        · 想返回，点左上角「← 返回选游」（未结算返回按中途退出处理）。
       </p>`;
   }
   else if (S.modal === 'net_check') {
@@ -1547,10 +1564,18 @@ $('btn-logout').onclick = () => {
   closeShanheFrame();
   showAuth();
 };
-$('btn-shanhe-back').onclick = showPicker;
+$('btn-shanhe-back').onclick = () => {
+  const r = S.embedRoom;
+  const go = () => showPicker();
+  if (r && !r.settled && S.user && r.players.includes(S.user.username)) {
+    const fee = Number(S.settings.leavePenalty) || 0;
+    if (!confirm(fee > 0 ? `本局尚未结算，返回将按中途退出扣除 ${fee} 小白币。确定返回吗？` : '本局尚未结算，确定返回吗？')) return;
+    api('POST', `/api/embed/rooms/${r.id}/leave`).then(() => { syncMe(); go(); }).catch(() => go());
+  } else go();
+};
 $('btn-shanhe-guide').onclick = () => externalGuide(S.externalGame);
 $('btn-shanhe-netcheck').onclick = runNetCheck;
-$('btn-shanhe-new').onclick = () => openExternalTab((S.externalGame && S.externalGame.external) || 'https://shanheshapan.us.ci/');
+$('btn-shanhe-new').onclick = () => openExternalTab((S.externalGame && S.externalGame.external) || 'https://game.hullqin.cn/');
 $('btn-picker').onclick = showPicker;
 $('btn-enter-lobby').onclick = showLobby;
 $('btn-shop').onclick = () => openModal('shop', '皮肤商城');
@@ -1667,17 +1692,25 @@ $('btn-mute').onclick = () => {
 
 // 关闭网页/软件时自动退房（sendBeacon + 服务端 SSE 断连兜底）
 function leaveOnClose(isPageHide) {
-  if (!S.currentRoom || !S.token) return;
-  const roomId = S.currentRoom;
-  const url = '/api/rooms/' + encodeURIComponent(roomId) + '/leave?token=' + encodeURIComponent(S.token);
-  try {
+  if (!S.token) return;
+  const beacon = url => {
+    try {
+      const blob = new Blob(['{}'], { type: 'application/json' });
+      if (!navigator.sendBeacon || !navigator.sendBeacon(url, blob)) {
+        fetch(url, { method: 'POST', body: '{}', keepalive: true, headers: { 'Content-Type': 'application/json' } }).catch(() => {});
+      }
+    } catch (_) {}
+  };
+  if (S.currentRoom) {
+    const roomId = S.currentRoom;
     if (isPageHide) sessionStorage.setItem('techmeow_rejoin_room', roomId);
-    const blob = new Blob(['{}'], { type: 'application/json' });
-    if (!navigator.sendBeacon || !navigator.sendBeacon(url, blob)) {
-      fetch(url, { method: 'POST', body: '{}', keepalive: true, headers: { 'Content-Type': 'application/json' } }).catch(() => {});
-    }
-  } catch (_) {}
-  S.currentRoom = null;
+    beacon('/api/rooms/' + encodeURIComponent(roomId) + '/leave?token=' + encodeURIComponent(S.token));
+    S.currentRoom = null;
+  }
+  if (S.embedRoom && !S.embedRoom.settled) {
+    beacon('/api/embed/rooms/' + encodeURIComponent(S.embedRoom.id) + '/leave?token=' + encodeURIComponent(S.token));
+    S.embedRoom = null;
+  }
 }
 window.addEventListener('pagehide', () => leaveOnClose(true));
 window.addEventListener('beforeunload', () => leaveOnClose(false));

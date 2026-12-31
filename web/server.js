@@ -481,6 +481,21 @@ async function route(req, res, parsed) {
     emitWallet(r.user);
     return sendJson(res, 200, r);
   }
+  const em = pathname.match(/^\/api\/embed\/rooms\/([A-Za-z0-9_-]+)(?:\/(join|leave|settle))?$/);
+  if (em) {
+    const roomId = em[1], sub = em[2] || '';
+    if (method === 'GET' && !sub) return sendJson(res, 200, game.embedView(game.embedRoomOf(roomId), u.username));
+    if (method === 'POST' && sub === 'join') return sendJson(res, 200, game.joinEmbedRoom(u, roomId));
+    if (method === 'POST' && sub === 'leave') return sendJson(res, 200, game.leaveEmbedRoom(u, roomId));
+    if (method === 'POST' && sub === 'settle') return sendJson(res, 200, game.settleEmbedRoom(u, roomId, body.winner));
+  }
+  if (method === 'GET' && pathname === '/api/embed/rooms') {
+    const all = Object.values(db.get().embedRooms || {}).filter(r => !r.settled);
+    return sendJson(res, 200, all.map(r => game.embedView(r, u.username)));
+  }
+  if (method === 'POST' && pathname === '/api/embed/rooms') {
+    return sendJson(res, 200, game.createEmbedRoom(u, body.gameId));
+  }
   if (method === 'GET' && pathname === '/api/rooms') return sendJson(res, 200, game.listRooms());
   if (method === 'POST' && pathname === '/api/rooms') {
     const v = game.createRoom(u, body.gameId, body.name, !!body.tutorial);

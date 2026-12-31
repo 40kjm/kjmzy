@@ -23,24 +23,12 @@ const GAMES = [
     desc:'隐藏阵营推理：梅林、派西维尔、刺客，组队投票、任务成败与终局刺杀' },
   { id:'selftest', name:'科技喵·骰子工坊', minPlayers:2, maxPlayers:4, status:'ready', demo:true, icon:'🎲',
     desc:'联机/AI/隐藏信息/结算全流程示例，上手最快' },
-  { id:'shanhe', name:'山河沙盘', minPlayers:1, maxPlayers:1, status:'ready', external:'https://shanheshapan.us.ci/',
-    icon:'🏯', desc:'原版内嵌：宣纸水墨风沙盘策略大作，自带原站账号、存档与联机，进入即玩',
-    guide:'shanhe_guide', netLabel:'沙盘策略 · 点对点联机（建议同网/热点）', netMode:'p2p' },
-  { id:'hullqin', name:'HullQin 桌游合集', minPlayers:1, maxPlayers:1, status:'ready', external:'https://game.hullqin.cn/',
-    icon:'🎲', desc:'70+ 款即玩联机桌游：UNO、狼人杀、卡坦岛、璀璨宝石、飞行棋、斗地主、卡卡颂、七大奇迹、铁路环游……建房邀好友跨网同玩',
-    guide:'hullqin_guide', netLabel:'联机桌游合集 · 服务器中转跨网', netMode:'server' },
-  { id:'playstrategy', name:'PlayStrategy 棋类大厅', minPlayers:1, maxPlayers:1, status:'ready', external:'https://playstrategy.org/',
-    icon:'♟️', desc:'40+ 种棋类即玩：国际象棋、围棋、中国象棋、将棋、跳棋、黑白棋、五子棋、双陆棋，支持 AI 与实时联机',
-    guide:'playstrategy_guide', netLabel:'棋类大厅 · AI + 跨网实时联机', netMode:'server' },
-  { id:'pokerth', name:'PokerTH 德州扑克', minPlayers:1, maxPlayers:1, status:'ready', external:'https://webclient.pokerth.net/',
-    icon:'🃏', desc:'开源德州扑克网页版：单机 AI 训练、官方网络对战、发邀请链接和朋友跨网同桌',
-    guide:'pokerth_guide', netLabel:'扑克牌桌 · AI + 跨网联机', netMode:'server' },
-  { id:'chinaciv', name:'华夏文明 ChinaCiv', minPlayers:1, maxPlayers:1, status:'ready', external:'https://lijianming0705-ai.github.io/chinaciv/',
-    icon:'🏛️', desc:'开源中国五千年 4X 策略：标准中国六角舆图、夏/战国/唐/明四大剧本与 AI 对手',
-    guide:'chinaciv_guide', netLabel:'4X 策略沙盘 · 人机对战', netMode:'solo' },
-  { id:'slg_three', name:'三国 SLG · 跨网沙盘', minPlayers:1, maxPlayers:1, status:'ready', external:'https://slg.yuntianyou.cc/',
-    icon:'⚔️', desc:'全服实时三国沙盘：51 座历史名城、联盟国战、服务器权威中转；原站登录需在独立窗口完成',
-    guide:'slg_guide', netLabel:'独立窗口 · 服务器中转跨网', netMode:'server', externalMode:'newtab' }
+  { id:'hullqin', name:'中文桌游合集', minPlayers:1, maxPlayers:1, status:'ready', external:'https://game.hullqin.cn/',
+    icon:'🎲', desc:'全中文 70+ 款联机桌游：狼人杀、阿瓦隆、卡坦岛、璀璨宝石、铁路环游、UNO、卡卡颂、七大奇迹、大富翁……免注册，建房邀好友异地同玩',
+    guide:'hullqin_guide', netLabel:'中文 · 免注册 · 服务器中转跨网', netMode:'server', economy:'external' },
+  { id:'boardgame_hub', name:'同桌 · 中文桌游', minPlayers:1, maxPlayers:1, status:'ready', external:'https://qixuanchu.com/boardgame',
+    icon:'🀄', desc:'中文桌游房：阿瓦隆、卡坦岛、三国杀、世界之旅；昵称进房免注册，服务端权威判定，房间码异地联机',
+    guide:'boardgame_hub_guide', netLabel:'中文 · 昵称进房 · 服务器权威跨网', netMode:'server', economy:'external' }
 ];
 
 let emit = () => {};
@@ -366,7 +354,119 @@ function timeoutAct(roomId) {
   }
 }
 
+// ===== 外嵌中文桌游的经济兼容层 =====
+// 第三方站点没有开放对局结果接口，胜负由平台房间内玩家投票确认；
+// 开房费、参与奖励、胜利奖励、退出罚金、小白币流水全部走本平台既有规则。
+function embedStore() {
+  const d = db.get();
+  if (!d.embedRooms) d.embedRooms = {};
+  return d.embedRooms;
+}
+function embedRoomOf(id) {
+  const r = embedStore()[id];
+  if (!r) throw new HttpError(404, '外嵌房间不存在');
+  return r;
+}
+function embedView(r, username) {
+  return {
+    id:r.id, gameId:r.gameId, gameName:r.gameName, url:r.url, host:r.host,
+    players:r.players.slice(), left:r.left.slice(), settled:!!r.settled,
+    winner:r.winner || null, votes:Object.assign({}, r.votes || {}),
+    paidRoomCost:r.paidRoomCost || 0, canVote:r.players.includes(username) && !r.settled,
+    createdAt:r.createdAt
+  };
+}
+function createEmbedRoom(u, gameId) {
+  const g = gameById(gameId);
+  if (!g.external) throw new HttpError(400, '该游戏不是外嵌站点');
+  const acc = db.get().users[db.keyOf(u.username)];
+  const fee = Math.max(0, Math.floor(Number(db.get().settings.roomCost) || 0));
+  if (fee > 0 && acc && acc.coins < fee) {
+    throw new HttpError(400, `小白币不足，开房需要 ${fee}，当前 ${acc.coins}`);
+  }
+  const id = crypto.randomBytes(3).toString('hex').toUpperCase();
+  if (fee > 0 && acc) db.changeCoins(acc, -fee, `开房 · ${g.name} ${id}`);
+  const r = {
+    id, gameId:g.id, gameName:g.name, url:g.external, host:u.username,
+    players:[u.username], left:[], status:'playing', paidRoomCost:fee,
+    settled:false, winner:null, votes:{}, createdAt:Date.now()
+  };
+  embedStore()[id] = r;
+  db.save();
+  broadcast('embedRoom', embedView(r, u.username));
+  return embedView(r, u.username);
+}
+function joinEmbedRoom(u, roomId) {
+  const r = embedRoomOf(roomId);
+  if (r.settled) throw new HttpError(400, '该局已结算');
+  if (!r.players.includes(u.username)) {
+    if (r.left.includes(u.username)) throw new HttpError(400, '你已中途退出本局');
+    r.players.push(u.username);
+    db.save();
+    broadcast('embedRoom', embedView(r, u.username));
+  }
+  return embedView(r, u.username);
+}
+function leaveEmbedRoom(u, roomId) {
+  const r = embedRoomOf(roomId);
+  if (r.settled) return embedView(r, u.username);
+  const idx = r.players.indexOf(u.username);
+  if (idx < 0) return embedView(r, u.username);
+  r.players.splice(idx, 1);
+  if (!r.left.includes(u.username)) r.left.push(u.username);
+  delete r.votes[u.username];
+  const penalty = Math.max(0, Math.floor(Number(db.get().settings.leavePenalty) || 0));
+  const acc = db.get().users[db.keyOf(u.username)];
+  if (penalty > 0 && acc) db.changeCoins(acc, -penalty, `中途退出罚金 · ${r.gameName} ${r.id}`);
+  if (r.host === u.username && r.players.length) r.host = r.players[0];
+  db.save();
+  broadcast('embedRoom', embedView(r, u.username));
+  return embedView(r, u.username);
+}
+function settleEmbedRoom(u, roomId, winner) {
+  const r = embedRoomOf(roomId);
+  if (r.settled) throw new HttpError(400, '该局已结算，不能重复领取奖励');
+  if (!r.players.includes(u.username)) throw new HttpError(403, '只有本局在场玩家可提交结算');
+  const w = winner === 'draw' ? 'draw' : String(winner || '');
+  if (w !== 'draw' && !r.players.includes(w)) throw new HttpError(400, '获胜者必须是本局在场玩家');
+  r.votes[u.username] = w;
+  const active = r.players.filter(name => {
+    const a = db.get().users[db.keyOf(name)];
+    return !!a;
+  });
+  const need = Math.max(1, Math.ceil(active.length / 2));
+  const counts = {};
+  for (const name of active) {
+    const vote = r.votes[name];
+    if (vote) counts[vote] = (counts[vote] || 0) + 1;
+  }
+  const agreed = Object.keys(counts).find(k => counts[k] >= need);
+  if (!agreed) {
+    db.save();
+    broadcast('embedRoom', embedView(r, u.username));
+    return Object.assign(embedView(r, u.username), { pending:true, need });
+  }
+  const s = db.get().settings;
+  const reward = Math.max(0, Math.floor(Number(s.gameReward) || 0));
+  const joinBonus = Math.max(0, Math.floor(Number(s.participateReward) || 0));
+  for (const name of active) {
+    const a = db.get().users[db.keyOf(name)];
+    const isWin = agreed !== 'draw' && name === agreed;
+    a.games = (a.games || 0) + 1;
+    if (isWin) a.wins = (a.wins || 0) + 1;
+    const gain = (isWin ? reward : 0) + joinBonus;
+    if (gain > 0) db.changeCoins(a, gain, isWin ? `对局胜利 · ${r.gameName} ${r.id}` : `对局参与 · ${r.gameName} ${r.id}`);
+  }
+  r.settled = true;
+  r.winner = agreed;
+  r.settledAt = Date.now();
+  db.save();
+  broadcast('embedRoom', embedView(r, u.username));
+  return embedView(r, u.username);
+}
+
 module.exports = { GAMES, attachEmitter, broadcast,
   createRoom, joinRoom, leaveRoom, deleteRoom, disconnectCleanup, timeoutAct,
   addBot, listRooms, startGame, startTutorial, restartTutorial, act,
-  roomChat, lobbyChat, getView, roomOf };
+  roomChat, lobbyChat, getView, roomOf,
+  createEmbedRoom, joinEmbedRoom, leaveEmbedRoom, settleEmbedRoom, embedRoomOf, embedView };
