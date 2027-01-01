@@ -9,7 +9,7 @@ const S = {
   sse: null, selectedGame: null,
   voiceOn: false, voiceMuted: false, audio: null, micStream: null, node: null,
   adminTab: 'users', codesTab: 'use', modal: '',
-  tutorial: false, selectedCards: [], catanBuild: '', avTeam: [], hintIdx: 0,
+  tutorial: false, selectedCards: [], catanBuild: '', avTeam: [], hintIdx: 0, dfCard: '',
   externalGame: null, netCheck: null,
   sidePanel: '', topbarMode: localStorage.getItem('techmeow_topbar_mode') || 'hover',
   mapCam: { scale:1, tx:0, ty:0 }, tradeDraft: { give:{}, want:{}, to:'ALL' },
@@ -514,7 +514,7 @@ function renderRooms() {
 
 // ---------- 房间与对局 ----------
 function resetRoomView() {
-  S.currentRoom = null; S.view = null; S.selectedCards = []; S.catanBuild = ''; S.avTeam = [];
+  S.currentRoom = null; S.view = null; S.selectedCards = []; S.catanBuild = ''; S.avTeam = []; S.dfCard = '';
   $('tutorial-panel').classList.add('hidden');
   if (window.GameUI) GameUI.render($('visual-stage'), null);
   $('stage-title').textContent = '未进入房间';
@@ -561,7 +561,7 @@ async function enterRoom(roomId) {
 function onEnteredRoom(v) {
   S.currentRoom = v.id;
   S.view = v;
-  S.selectedCards = []; S.catanBuild = ''; S.avTeam = []; S.hintIdx = 0;
+  S.selectedCards = []; S.catanBuild = ''; S.avTeam = []; S.hintIdx = 0; S.dfCard = '';
   S.tutorial = !!v.tutorial;
   S.chats['ROOM:' + v.id] = v.chat || [];
   updateChatTargets();
@@ -772,7 +772,11 @@ function renderStage(v) {
     S.selectedCards = S.selectedCards.filter(id => ids.has(id));
   }
   if (window.GameUI) {
-    GameUI.state = { view:v, selectedCards:S.selectedCards, catanBuild:S.catanBuild, avTeam:S.avTeam };
+    if (v.visual && v.visual.game === 'dark_forest') {
+      const dhand = (v.visual.me && v.visual.me.hand) || [];
+      if (S.dfCard && !dhand.some(c => String(c.uid) === String(S.dfCard))) S.dfCard = '';
+    }
+    GameUI.state = { view:v, selectedCards:S.selectedCards, catanBuild:S.catanBuild, avTeam:S.avTeam, dfCard:S.dfCard };
     GameUI.render($('visual-stage'), v);
   } else if (window.renderVisual) renderVisual($('visual-stage'), v);
 
@@ -878,6 +882,57 @@ function renderStage(v) {
     $('visual-stage').querySelectorAll('[data-ttr-route]').forEach(el => {
       el.onclick = () => sendAction(v, { type:'claim', routeId:Number(el.dataset.ttrRoute) });
     });
+  }
+
+  // 三体·黑暗森林：点手牌选中 → 点高亮星系 / 右侧面板按钮建造、拆除
+  if (v.visual && v.visual.game === 'dark_forest') {
+    const dv = v.visual, dme = dv.me || {};
+    const dhand = dme.hand || [];
+    const dsel = S.dfCard ? dhand.find(c => String(c.uid) === String(S.dfCard)) : null;
+    const stageEl = $('visual-stage');
+    stageEl.querySelectorAll('[data-df-card]').forEach(el => {
+      el.onclick = () => {
+        if (!dme.canAct || dv.broadcast || dv.escape) { toast('现在不是你的行动阶段'); return; }
+        S.dfCard = String(S.dfCard) === String(el.dataset.dfCard) ? '' : String(el.dataset.dfCard);
+        renderStage(v);
+      };
+    });
+    stageEl.querySelectorAll('[data-df-respond]').forEach(el => {
+      el.onclick = () => sendAction(v, { type:'respond', card:Number(el.dataset.dfRespond) });
+    });
+    stageEl.querySelectorAll('[data-df-build]').forEach(el => {
+      el.onclick = () => {
+        if (!dme.canAct) { toast('现在不是你的行动阶段'); return; }
+        const b = (dme.build || []).find(x => String(x.uid) === String(el.dataset.dfBuild));
+        if (b) sendAction(v, { type:'demolish', card:b.uid });
+      };
+    });
+    stageEl.querySelectorAll('[data-df-gal]').forEach(el => {
+      el.onclick = () => {
+        if (!dsel) { toast('先在下方手牌里点一张广播牌或打击牌，再点星图上的目标星系'); return; }
+        const gx = Number(el.dataset.dfGal);
+        if (dsel.type === 'broadcast') {
+          if ((dsel.targets || []).indexOf(gx) < 0) { toast('超出这张广播牌的射程：只有高亮的星系能选'); return; }
+          return sendAction(v, { type:'broadcast', card:dsel.uid, target:gx });
+        }
+        if (dsel.type === 'strike') return sendAction(v, { type:'strike', card:dsel.uid, target:gx });
+        toast('这张牌不需要选择星系');
+      };
+    });
+    if (dsel && dme.canAct) {
+      if (dsel.type === 'build' && !dsel.escape) {
+        addActBtn(acts, `🏗 建造《${dsel.name}》（-${dsel.cost} 能量）`, () => {
+          S.dfCard = ''; sendAction(v, { type:'build', card:dsel.uid });
+        }, true, matcher && matcher.test('建造'));
+      }
+      if (dsel.escape) {
+        addActBtn(acts, `🚀 《${dsel.name}》不能建造：被致命打击命中时会停下来问你要不要启动`, () => {}, false, false);
+      }
+      if ((dsel.type === 'broadcast' || dsel.type === 'strike') && (dsel.targets || []).length) {
+        addActBtn(acts, `🎯 《${dsel.name}》已选中 → 点星图上高亮的星系`, () => {}, true, matcher && matcher.test('打击'));
+      }
+      addActBtn(acts, '✕ 取消选牌', () => { S.dfCard = ''; renderStage(v); }, false, false);
+    }
   }
 
   // 回合倒计时（服务端权威，超时自动行动）
@@ -1152,14 +1207,16 @@ function renderModal() {
     const st = S.settings || {};
     $('modal-body').innerHTML = `
       <p style="line-height:1.9;font-size:13px">
-        《三体·黑暗森林》是科技喵自研的 3-6 人文明博弈：每个文明只有一组<strong>隐藏坐标</strong>，在猜疑链中先发展、再定位、最后先发制人。<br><br>
-        · <strong>每回合一个行动</strong>：发展科技（≤5）、扩张工业（≤5）、构筑掩体（≤3）、探测坐标、广播坐标、光粒打击、静默观测。<br>
-        · <strong>探测</strong>：秘密获知一个文明的坐标，对方不会收到提示，这是只属于你的情报。<br>
-        · <strong>广播</strong>：公开某个文明的坐标，之后所有文明都能打击它；但广播者自己的坐标也会同时暴露。<br>
-        · <strong>打击</strong>：科技≥2 且工业≥1，知道目标坐标即可发动，消耗 1 工业并暴露自己；目标科技高于你时打击被偏转，否则先由掩体吸收，再扣 1 点文明核心（共 2 点）。核心归零，文明毁灭。<br>
-        · <strong>胜负</strong>：最后存活的文明获胜；第 10 轮结束按文明指数（核心×6 + 科技×2 + 工业 + 掩体×2）最高者获胜。<br>
-        · 教程局不计小白币；正式对局开房 -${st.roomCost || 0}，胜利 +${st.gameReward || 0}，参与 +${st.participateReward || 0}，中途退出 -${st.leavePenalty || 0}。<br>
-        · 进入对局后按右侧「🏗️ 行动」展开操作面板；可加服务端 AI 补位。
+        《三体·黑暗森林》是 3-6 人在 9 个星系上进行的隐藏坐标博弈，牌库 64 张（广播 28 / 打击 14 / 建设 22）。<br><br>
+        · <strong>开局</strong>：每人秘密抽取 1 个星系作母星（只有自己知道），能量 3、手牌 4 张。<br>
+        · <strong>回合</strong>：生产（+1 能量，产能建筑再加）→ 行动（出任意张牌，或者弃牌直接交棒）→ 补给（补手牌至 4 张）。<br>
+        · <strong>广播</strong>：选一张广播牌，点射程内（恒星 1 格 / 宇宙 2 格 / 超距任意）的星系发出。射程内、手里有广播牌且付得起的玩家可以回应；目标星系的主人必须回应（有监听基地可拒绝）。发布者挑一名回应者翻牌：合作×合作各 +3；伪装抓合作，伪装方 +5；双伪装 0；无人回应发布者 +1。翻开的牌会暴露回应者与目标的距离上限。<br>
+        · <strong>建设</strong>：太阳能阵列（2，+1，依赖恒星）/ 聚变堆（3，+1）/ 戴森球（6，+3，每人 1 个）/ 反物质引擎（6，+2）产能量；掩体星环（6，挡等级 ≤2）/ 量子幽灵（8，挡等级 ≤3）只保命不保星系；监听基地（2）免强制回应。建设牌可点着自己的建筑拆除，返还一半能量。<br>
+        · <strong>打击</strong>：科技锁死（4，立即拆掉目标星系全部建筑，不伤人）、热核（4，等级 1）、光粒（6，等级 2，无论是否被挡都毁恒星）、湮灭（8，等级 3，毁恒星和全部建筑）、降维（10，等级 ∞ 不可防御，毁掉整个星系和其中的文明）。打击牌正面朝上打出，目标与飞行回合保密；按到目标的距离逐回合推进，抵达时结算。击杀一名文明，立刻得「剩余文明数 × 3」能量。文明被毁灭后，它已发出的打击仍会继续飞完。<br>
+        · <strong>光速飞船</strong>（10）：不能建造。被致命打击命中时可启动：弃掉全部建设与能量，随机跃迁到无主星系，一局只能启动一次。<br>
+        · <strong>星图标记</strong>：💀 恒星被毁（依赖恒星的产失效）、🟣 湮灭（该星系全部建筑被毁）、🕳️ 降维清除（星系永久毁灭）。<br>
+        · <strong>胜负</strong>：最后幸存的文明获胜；240 回合还没打完则能量最高者胜出。教程局不计小白币；正式对局开房 -${st.roomCost || 0}，胜利 +${st.gameReward || 0}，参与 +${st.participateReward || 0}，中途退出 -${st.leavePenalty || 0}。<br>
+        · 操作：点下方手牌选中 → 广播牌/打击牌点星图上高亮的星系；建设牌点右侧「🏗️ 行动」面板的「建造」；建筑点一下即拆除（返还一半能量）。
       </p>`;
   }
   else if (S.modal === 'net_check') {

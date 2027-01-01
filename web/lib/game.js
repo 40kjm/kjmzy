@@ -23,7 +23,7 @@ const GAMES = [
   { id:'avalon', name:'阿瓦隆', minPlayers:5, maxPlayers:10, status:'ready', icon:'🗡️',
     desc:'隐藏阵营推理：梅林、派西维尔、刺客，组队投票、任务成败与终局刺杀' },
   { id:'dark_forest', name:'三体·黑暗森林', minPlayers:3, maxPlayers:6, status:'ready', icon:'🌌',
-    desc:'文明博弈：隐藏坐标、发展科技工业、探测与广播坐标，在暴露之前用光粒摧毁对手' },
+    desc:'9 星系隐藏母星的文明博弈：64 张牌（广播/打击/建设），合作换能量、伪装骗收益、热核光粒降维按距离飞行，最后幸存的文明获胜' },
   { id:'selftest', name:'科技喵·骰子工坊', minPlayers:2, maxPlayers:4, status:'ready', demo:true, icon:'🎲',
     desc:'联机/AI/隐藏信息/结算全流程示例，上手最快' },
   { id:'shanhe', name:'山河沙盘', minPlayers:1, maxPlayers:1, status:'ready', external:'https://shanheshapan.us.ci/',

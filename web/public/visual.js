@@ -437,81 +437,243 @@
   };
 
   // ===================== 三体·黑暗森林 =====================
+  const DF_NAMES = { 1:'187J3X1', 2:'DX3906', 3:'波江座ε', 4:'巴纳德星', 5:'太阳系', 6:'半人马座α', 7:'参宿四', 8:'天狼星', 9:'天鹅座α' };
+  const DF_POS = {
+    1:{ x:96, y:228 }, 2:{ x:170, y:84 }, 3:{ x:334, y:408 }, 4:{ x:170, y:382 }, 5:{ x:316, y:242 },
+    6:{ x:322, y:100 }, 7:{ x:478, y:370 }, 8:{ x:478, y:84 }, 9:{ x:540, y:234 }
+  };
+  const DF_LINKS = [[1,2],[1,4],[2,6],[3,4],[3,7],[4,5],[5,6],[5,7],[5,9],[6,8],[7,9],[8,9]];
+  const DF_ICON_FALLBACK = '🃏';
+
+  function dfCardMeta(c) {
+    if (c.type === 'broadcast') return `射程 ${c.dist === 99 ? '∞' : c.dist} 格 · ${c.face === 'coop' ? '合作面' : '伪装面'}`;
+    if (c.type === 'strike') return c.immediate ? '立即生效 · 拆建筑' : `等级 ${c.level === 99 ? '∞' : c.level} · 飞行按距离`;
+    if (c.escape) return '被致命打击时可用';
+    if (c.income) return `产能 +${c.income}${c.starDependent ? ' · 依赖恒星' : ' · 不依赖恒星'}`;
+    if (c.defense) return `防御 ≤${c.defense} · 只保人`;
+    if (c.noResponse) return '免强制回应';
+    return '';
+  }
+
+  function dfCardHtml(c, opts) {
+    const o = opts || {};
+    const cls = [
+      'df-card', 't-' + (c.type || 'x'),
+      o.selected ? 'sel' : '',
+      o.poor ? 'poor' : '',
+      o.readonly ? 'ro' : '',
+      o.compact ? 'compact' : ''
+    ].filter(Boolean).join(' ');
+    const costTxt = c.cost === 0 ? '0 ⚡' : `${c.cost} ⚡`;
+    const attr = o.respond ? `data-df-respond="${c.uid}"` : `data-df-card="${c.uid}"`;
+    return `<button class="${cls}" ${attr} data-df-key="${esc(c.key || '')}" title="${esc(c.desc || '')}">
+      <span class="df-card-top"><span class="df-card-ico">${c.icon || DF_ICON_FALLBACK}</span><span class="df-card-cost">${costTxt}</span></span>
+      <span class="df-card-name">${esc(c.name || '')}</span>
+      <span class="df-card-meta">${esc(dfCardMeta(c))}</span>
+    </button>`;
+  }
+
   function dfHtml(v, view) {
-    const players = v.players || [];
-    const n = players.length || 4;
-    const R = 158, CX = 322, CY = 224;
-    const coords = players.map((p, i) => {
-      const ang = (-90 + i * 360 / n) * Math.PI / 180;
-      return { x: CX + Math.cos(ang) * R, y: CY + Math.sin(ang) * R * .78 };
-    });
-    const myName = (v.me && v.me.username) || '';
-    const myIdx = players.findIndex(p => p.username === myName);
-    const starNodes = players.map((p, i) => {
-      const c = coords[i], me = p.username === myName;
-      const active = p.isTurn && !v.result;
-      const color = PlayerColor(i);
-      const rings = Array.from({ length:Math.max(1, p.tech) }, (_, k) =>
-        `<circle cx="${c.x}" cy="${c.y}" r="${30 + k * 6}" fill="none" stroke="${color}" stroke-width="1.4" opacity="${0.42 - k * 0.06}" stroke-dasharray="${k % 2 ? '4 6' : 'none'}"/>`).join('');
-      const hpPips = Array.from({ length:2 }, (_, k) =>
-        `<circle cx="${c.x - 9 + k * 18}" cy="${c.y + 50}" r="4.6" fill="${k < p.hp ? '#7ef0c0' : 'rgba(255,255,255,.13)'}" stroke="${k < p.hp ? '#0c2a22' : 'rgba(255,255,255,.25)'}" stroke-width="1"/>`).join('');
-      const shieldPips = p.shield ? Array.from({ length:p.shield }, (_, k) =>
-        `<text x="${c.x + 24 + k * 11}" y="${c.y - 30}" font-size="13">🛡️</text>`).join('') : '';
-      const knownLine = (myIdx >= 0 && p.knownByMe && !me && !p.exposed)
-        ? `<line x1="${coords[myIdx].x}" y1="${coords[myIdx].y}" x2="${c.x}" y2="${c.y}" stroke="#22e6ff" stroke-width="1.3" stroke-dasharray="5 7" opacity=".55" class="df-known-line"/>` : '';
-      return `${knownLine}
-        <g class="df-civ ${p.alive ? '' : 'dead'} ${active ? 'active' : ''} ${me ? 'me' : ''}" data-df="${esc(p.username)}">
-          ${p.alive ? `<circle cx="${c.x}" cy="${c.y}" r="${active ? 46 : 38}" fill="url(#dfGlow${i})" opacity="${me ? .42 : .26}" class="df-halo"/>` : ''}
-          ${p.alive ? rings : ''}
-          ${p.alive
-            ? `<circle cx="${c.x}" cy="${c.y}" r="25" fill="#0b1528" stroke="${p.exposed ? '#fb7185' : color}" stroke-width="${p.exposed ? 3 : 2.2}"/>
-               <circle cx="${c.x}" cy="${c.y}" r="18" fill="${color}" opacity=".9"/>
-               <text x="${c.x}" y="${c.y + 7}" text-anchor="middle" font-size="19" font-weight="800" fill="#06101f">${esc(p.name.slice(0, 1))}</text>
-               ${p.exposed ? `<g class="df-reticle"><circle cx="${c.x}" cy="${c.y}" r="34" fill="none" stroke="#fb7185" stroke-width="1.6" stroke-dasharray="5 5"/>
-                  <text x="${c.x}" y="${c.y - 40}" text-anchor="middle" font-size="10" fill="#fda4af" font-weight="700">📡 坐标公开</text></g>` : ''}`
-            : `<circle cx="${c.x}" cy="${c.y}" r="24" fill="#0a0f1c" stroke="rgba(255,255,255,.2)" stroke-width="1.5" stroke-dasharray="4 5"/>
-               <text x="${c.x}" y="${c.y + 6}" text-anchor="middle" font-size="18" opacity=".55">💀</text>`}
-          ${p.alive ? `<text x="${c.x}" y="${c.y + 38}" text-anchor="middle" class="df-name" fill="${me ? '#fde68a' : '#e7f3ff'}">${esc(p.name)}${me ? '（你）' : ''}${p.isBot ? ' · AI' : ''}</text>` : ''}
-          ${hpPips}${shieldPips}
-          ${p.alive ? `<g class="df-chips">
-            <text x="${c.x}" y="${c.y + 66}" text-anchor="middle" font-size="9.5" fill="#9fb7d8">🔬${p.tech} 🏭${p.industry}</text>
-          </g>` : ''}
-          ${me ? `<circle cx="${c.x}" cy="${c.y}" r="48" fill="none" stroke="#fde68a" stroke-width="1.2" opacity=".55" stroke-dasharray="2 5"/>` : ''}
-        </g>`;
-    }).join('');
+    const st = (window.GameUI && window.GameUI.state) || {};
+    const selUid = st.dfCard ? Number(st.dfCard) : 0;
     const me = v.me || {};
-    const knownNames = (me.known || []).map(u => (players.find(p => p.username === u) || {}).name || u);
-    const events = (v.events || []).slice(-4).reverse();
-    return `<div class="df-stage">
-      <svg class="board-svg df-svg" viewBox="-150 -12 760 490" preserveAspectRatio="xMidYMid meet">
-        <defs>
-          ${players.map((p, i) => `<radialGradient id="dfGlow${i}" cx="50%" cy="50%" r="50%">
-            <stop offset="0" stop-color="${PlayerColor(i)}" stop-opacity=".85"/>
-            <stop offset="1" stop-color="${PlayerColor(i)}" stop-opacity="0"/></radialGradient>`).join('')}
-          <radialGradient id="dfCore" cx="50%" cy="50%" r="50%">
-            <stop offset="0" stop-color="#fbbf24" stop-opacity=".55"/>
-            <stop offset=".45" stop-color="#f97316" stop-opacity=".16"/>
-            <stop offset="1" stop-color="#070d1a" stop-opacity="0"/>
-          </radialGradient>
-        </defs>
-        <rect x="-150" y="-12" width="760" height="490" fill="transparent"/>
-        <circle cx="322" cy="224" r="150" fill="none" stroke="rgba(120,170,255,.10)" stroke-width="1" stroke-dasharray="2 8"/>
-        <circle cx="322" cy="224" r="105" fill="none" stroke="rgba(120,170,255,.08)" stroke-width="1"/>
-        <circle cx="322" cy="224" r="64" fill="url(#dfCore)"/>
-        <circle cx="322" cy="224" r="15" fill="#0a1122" stroke="#fbbf24" stroke-width="1.5"/>
-        <text x="322" y="229" text-anchor="middle" font-size="14">🌌</text>
-        <text x="322" y="256" text-anchor="middle" font-size="9" fill="#93a9c8" letter-spacing="2">DARK FOREST</text>
-        ${starNodes}
-      </svg>
-      <div class="df-hud">
-        <div class="df-round"><span class="kicker">ROUND</span><b>${v.round}/${v.maxRounds}</b></div>
-        <div class="df-myinfo">
-          <div><span class="kicker">我的坐标</span><b class="df-coord">${esc(me.coords || '-')}</b>${me.exposed ? '<em>已暴露</em>' : ''}</div>
-          <div class="df-known"><span class="kicker">掌握坐标</span>${knownNames.length ? knownNames.map(x => `<b>${esc(x)}</b>`).join('') : '<i>尚未锁定任何文明</i>'}</div>
+    const players = v.players || [];
+    const markers = v.markers || {};
+    const hand = me.hand || [];
+    const selCard = selUid ? hand.find(c => c.uid === selUid) : null;
+    const targets = selCard && selCard.targets ? selCard.targets : [];
+    const bcast = v.broadcast || null;
+    const escInfo = v.escape || null;
+    const result = v.result || null;
+    const strikes = v.strikes || [];
+    const myStrikes = strikes.filter(s => s.mine);
+    const alive = me.alive && me.galaxy != null;
+    const canAct = !!me.canAct && !bcast && !escInfo && !result;
+    const myTurnIdx = typeof v.turn === 'number' ? v.turn : -1;
+
+    /* ---------- 星图 ---------- */
+    const linkHtml = DF_LINKS.map(([a, b]) => {
+      const A = DF_POS[a], B = DF_POS[b];
+      return `<line class="df-link" x1="${A.x}" y1="${A.y}" x2="${B.x}" y2="${B.y}"/>`;
+    }).join('');
+
+    const galaxyHtml = [1,2,3,4,5,6,7,8,9].map(g => {
+      const P = DF_POS[g], mk = markers[g] || {};
+      const mine = alive && me.galaxy === g;
+      const isTarget = targets.indexOf(g) >= 0;
+      const isBcast = !!bcast && bcast.target === g;
+      const isStrikeTarget = myStrikes.some(s => s.target === g);
+      const dim = targets.length > 0 && !isTarget;
+      const cls = ['df-gal',
+        mine ? 'mine' : '', isTarget ? 'target' : '', dim ? 'dim' : '',
+        isBcast ? 'bcast-target' : '', mk.red ? 'erased' : '', mk.black ? 'star-dead' : '', mk.purple ? 'purple' : ''
+      ].filter(Boolean).join(' ');
+      const badges = [];
+      if (mk.black) badges.push('<text class="df-badge b-black" x="' + (P.x - 22) + '" y="' + (P.y - 26) + '">💀</text>');
+      if (mk.purple) badges.push('<text class="df-badge b-purple" x="' + (P.x - 4) + '" y="' + (P.y - 26) + '">🟣</text>');
+      if (mk.red) badges.push('<text class="df-badge b-red" x="' + (P.x + 12) + '" y="' + (P.y - 26) + '">🕳️</text>');
+      const tag = mine ? `<text class="df-gal-tag mine-tag" x="${P.x}" y="${P.y + 46}">🏠 我的母星</text>`
+        : isBcast ? `<text class="df-gal-tag" x="${P.x}" y="${P.y + 46}">📡 广播目标</text>`
+        : isStrikeTarget ? `<text class="df-gal-tag strike-tag" x="${P.x}" y="${P.y + 46}">☄️ 打击落点</text>` : '';
+      return `<g class="${cls}" data-df-gal="${g}">
+        ${isTarget || isBcast ? `<circle class="df-ring-pulse" cx="${P.x}" cy="${P.y}" r="30"/>` : ''}
+        ${mine ? `<circle class="df-ring-mine" cx="${P.x}" cy="${P.y}" r="30"/>` : ''}
+        <circle class="df-gal-halo" cx="${P.x}" cy="${P.y}" r="34"/>
+        <circle class="df-gal-core" cx="${P.x}" cy="${P.y}" r="21"/>
+        <text class="df-gal-id" x="${P.x}" y="${P.y + 6}" text-anchor="middle">${g}</text>
+        <text class="df-gal-name" x="${P.x}" y="${P.y + 35}" text-anchor="middle">${esc(DF_NAMES[g])}</text>
+        ${badges.join('')}${tag}
+      </g>`;
+    }).join('');
+
+    /* ---------- 侧栏：文明 ---------- */
+    const civHtml = players.map(p => {
+      const builds = (p.build || []).map(b =>
+        `<span class="df-chip ${b.defense ? 'def' : b.income ? 'inc' : 'util'}" title="${esc(b.name + '：' + (b.desc || ''))}">${b.icon || '🏗'}${esc(b.short || b.name)}</span>`).join('');
+      const tags = [];
+      if (p.isMe) tags.push('<em class="df-tag me">你</em>');
+      if (!p.alive) tags.push('<em class="df-tag dead">已淘汰</em>');
+      if (p.isTurn && !result) tags.push('<em class="df-tag turn">行动中</em>');
+      if (p.lightshipUsed) tags.push('<em class="df-tag ship">已跃迁</em>');
+      return `<div class="df-civ ${p.alive ? '' : 'dead'} ${p.isTurn && !result ? 'active' : ''} ${p.isMe ? 'me' : ''}">
+        <span class="df-civ-av" style="border-color:${p.alive ? PlayerColor(p.idx) : 'rgba(255,255,255,.15)'}">${avatar(p.name, p.isBot)}</span>
+        <div class="df-civ-main">
+          <div class="df-civ-line"><b>${esc(p.name)}</b>${tags.join('')}</div>
+          ${p.alive
+            ? `<div class="df-civ-sub">⚡${p.energy} · 每回合 +${p.income} · 手牌 ${p.handCount}${p.build.length ? ' · 建设 ' + p.build.length : ''}</div>
+               ${builds ? `<div class="df-chips">${builds}</div>` : ''}`
+            : `<div class="df-civ-sub">文明已毁灭</div>`}
         </div>
-        <div class="df-events">${events.length ? events.map(e => `<div class="df-ev ${e.kind || ''}">${esc(e.text)}</div>`).join('') : '<div class="df-ev">黑暗森林一片寂静……</div>'}</div>
+      </div>`;
+    }).join('');
+
+    /* ---------- 侧栏：飞行中的打击 ---------- */
+    const flightHtml = strikes.length ? strikes.map(s => {
+      let pipsHtml = '';
+      if (s.mine && s.required > 0) {
+        pipsHtml = `<span class="df-pips">${Array.from({ length: s.required }, (_, k) =>
+          `<i class="${k < s.progress ? 'on' : ''}"></i>`).join('')}</span>
+          <span class="df-flight-eta">${s.turnsLeft > 0 ? '还要 ' + s.turnsLeft + ' 回合' : '即将抵达'}</span>`;
+      } else {
+        pipsHtml = `<span class="df-flight-eta">目标不明 · 已飞 ${s.progress} 回合</span>`;
+      }
+      return `<div class="df-flight ${s.mine ? 'mine' : ''}">
+        <div class="df-flight-head"><span>${s.icon} ${esc(s.name)}</span><span class="df-flight-by">${esc(s.casterName)}${s.mine ? '（你）' : ''}</span></div>
+        <div class="df-flight-sub">${s.mine ? '→ ' + esc(s.targetName || '') : '落点保密'} ${pipsHtml}</div>
+      </div>`;
+    }).join('') : `<div class="df-empty">没有打击在飞行</div>`;
+
+    /* ---------- 侧栏：战报 ---------- */
+    const evHtml = (v.events || []).slice(-9).reverse().map(e =>
+      `<div class="df-ev ${esc(e.kind || '')}">${esc(e.text)}</div>`).join('') || '<div class="df-ev">黑暗森林一片寂静……</div>';
+
+    /* ---------- 侧栏：弃牌堆（明牌） ---------- */
+    const discCur = (v.discard && v.discard.current) || [];
+    const discLast = (v.discard && v.discard.last) || [];
+    const discChip = d => `<span class="df-disc-chip" title="${esc((d.ownerName || '') + ' · ' + d.name + (d.targetGalaxy ? ' → ' + d.targetGalaxy + ' 号星系' : ''))}">${d.icon || '🃏'}${esc(d.name || '')}</span>`;
+    const discHtml = (discCur.length || discLast.length)
+      ? `${discCur.length ? `<div class="df-disc-row"><span class="df-disc-k">本回合</span>${discCur.slice(-10).map(discChip).join('')}</div>` : ''}
+         ${discLast.length ? `<div class="df-disc-row"><span class="df-disc-k">上回合</span>${discLast.slice(-10).map(discChip).join('')}</div>` : ''}`
+      : '<div class="df-empty">弃牌堆是空的</div>';
+
+    /* ---------- 顶栏横幅 ---------- */
+    let banner = '';
+    if (result) {
+      banner = `<div class="df-result-banner"><b>🏆 ${esc(result.text || result.winnerName || '')}</b><span>${esc(result.reason || '')}</span></div>`;
+    } else if (escInfo) {
+      if (escInfo.mine) {
+        banner = `<div class="df-alert danger"><b>☄️ 你的星系遭到「${esc(escInfo.strikeName)}」！</b>
+          <span>在右侧「行动」面板选择：<b>🚀 启动光速飞船</b>（-${escInfo.cost} 能量，弃全部建设与能量，随机跃迁）或 <b>💀 放弃</b></span></div>`;
+      } else {
+        banner = `<div class="df-alert info">🚀 <b>${esc(escInfo.targetName)}</b> 遭到「${esc(escInfo.strikeName)}」，正在决定是否启动光速飞船……</div>`;
+      }
+    } else if (bcast) {
+      const collecting = bcast.stage === 'collecting';
+      if (bcast.iAmCaster && collecting) {
+        banner = `<div class="df-alert bcast">📡 你的广播（${bcast.face === 'coop' ? '合作面' : '伪装面'}）→ <b>${esc(bcast.targetName)}</b>，等待其他文明回应……</div>`;
+      } else if (bcast.my && collecting && !bcast.my.responded) {
+        banner = `<div class="df-alert bcast">📡 <b>${esc(bcast.casterName)}</b> 向 <b>${esc(bcast.targetName)}</b> 发布了广播。${bcast.my.mandatory ? '你的星系就是目标，<b>必须回应</b>！' : '你可以用射程内的广播牌回应（点下方牌）。'}</div>`;
+      } else if (bcast.my && collecting && bcast.my.responded) {
+        banner = `<div class="df-alert bcast">📡 你已回应，等待其他文明……</div>`;
+      } else if (bcast.stage === 'choosing') {
+        banner = `<div class="df-alert bcast">🤝 ${bcast.iAmCaster ? '请选择一名回应者结算（右侧「行动」面板）' : esc(bcast.casterName) + ' 正在挑选回应者……'}</div>`;
+      } else {
+        banner = `<div class="df-alert bcast">📡 <b>${esc(bcast.casterName)}</b> 向 <b>${esc(bcast.targetName)}</b> 发布了广播，等待回应……</div>`;
+      }
+    }
+
+    /* ---------- 底部：手牌 / 回应牌 ---------- */
+    let handHead = '';
+    let handBody = '';
+    const awaiting = !!(bcast && bcast.stage === 'collecting' && bcast.my && !bcast.my.responded && !result);
+    if (awaiting) {
+      const opts = bcast.my.options || [];
+      handHead = `<div class="df-hand-title">📡 <b>回应这次广播</b>：选一张射程够的广播牌（${bcast.my.mandatory ? '必须回应' : '也可以不回应，点右侧「不回应」'}）</div>`;
+      handBody = opts.map(o => dfCardHtml(o, { respond: true })).join('') || '<div class="df-empty">没有能回应的广播牌</div>';
+    } else if (alive) {
+      const selHint = selCard
+        ? (selCard.type === 'broadcast' || selCard.type === 'strike'
+          ? `《${esc(selCard.name)}》已选中 → 点星图上高亮的星系`
+          : `《${esc(selCard.name)}》已选中 → 在右侧「行动」面板点「建造」或「弃置」`)
+        : (canAct ? '点一张牌选中；广播牌/打击牌选中后再点星图上的高亮星系' : '');
+      const builds = (me.build || []).map(b => {
+        const refund = Math.floor((b.cost || 0) / 2);
+        return `<button class="df-chip build-chip ${canAct ? '' : 'ro'}" data-df-build="${b.uid}" title="${esc(b.name + '：' + (b.desc || '') + ' · 点击拆除（返还 ' + refund + ' 能量）')}">${b.icon || '🏗'}${esc(b.short || b.name)} <i>+${refund}</i></button>`;
+      }).join('');
+      handHead = `<div class="df-hand-title"><span class="df-my-energy">⚡ ${me.energy == null ? 0 : me.energy} <small>每回合 +${(me.income && me.income.gain) || 0}</small></span>
+        <span class="df-my-home">🏠 母星 ${esc(me.galaxy || '?')} 号 · ${esc(me.galaxyName || DF_NAMES[me.galaxy] || '')}</span>
+        ${builds ? `<span class="df-builds">${builds}</span>` : ''}
+        <span class="df-hand-hint">${selHint}</span></div>`;
+      handBody = hand.map(c => dfCardHtml(c, { selected: c.uid === selUid, poor: c.affordable === false, readonly: !canAct })).join('')
+        || '<div class="df-empty">手牌已空</div>';
+    } else {
+      handHead = `<div class="df-hand-title"><span class="df-my-energy dead">☠️ 你的文明已被淘汰</span><span class="df-hand-hint">可以旁观，已发射的打击仍会继续飞行</span></div>`;
+      handBody = '';
+    }
+
+    return `<div class="df-stage">
+      <div class="df-body">
+        <div class="df-map-wrap${banner && !result ? ' with-banner' : ''}">
+          <svg class="board-svg df-svg" viewBox="0 0 620 470" preserveAspectRatio="xMidYMid meet">
+            <defs>
+              <radialGradient id="dfCoreGlow" cx="50%" cy="50%" r="50%">
+                <stop offset="0" stop-color="#ffd166" stop-opacity=".38"/><stop offset="1" stop-color="#ffd166" stop-opacity="0"/>
+              </radialGradient>
+              <radialGradient id="dfBg" cx="50%" cy="45%" r="70%">
+                <stop offset="0" stop-color="#0d1930"/><stop offset="1" stop-color="#04070f"/>
+              </radialGradient>
+            </defs>
+            <rect x="0" y="0" width="620" height="470" fill="url(#dfBg)"/>
+            <circle cx="316" cy="242" r="230" fill="url(#dfCoreGlow)" opacity=".5"/>
+            <circle cx="316" cy="242" r="200" fill="none" stroke="rgba(125,170,255,.08)" stroke-dasharray="2 9"/>
+            ${linkHtml}
+            ${galaxyHtml}
+          </svg>
+          ${banner}
+        </div>
+        <aside class="df-side">
+          <div class="df-sec">
+            <div class="df-sec-title">文明 <span class="df-sec-note">${players.filter(p => p.alive).length}/${players.length} 存活</span></div>
+            ${civHtml}
+          </div>
+          <div class="df-sec">
+            <div class="df-sec-title">飞行中的打击 <span class="df-sec-note">${strikes.length}</span></div>
+            ${flightHtml}
+          </div>
+          <div class="df-sec">
+            <div class="df-sec-title">战报</div>
+            <div class="df-events">${evHtml}</div>
+          </div>
+          <div class="df-sec df-sec-disc">
+            <div class="df-sec-title">弃牌堆 <span class="df-sec-note">明牌 · 牌库剩 ${v.deckCount || 0} 张</span></div>
+            ${discHtml}
+          </div>
+        </aside>
       </div>
-      ${v.result ? `<div class="df-result"><b>🏆 ${esc(v.result.winnerName || '无')} 赢得黑暗森林</b><span>${esc(v.result.reason || '')}</span></div>` : ''}
+      <div class="df-hand ${awaiting ? 'await' : ''}">
+        ${handHead}
+        <div class="df-cards">${handBody}</div>
+      </div>
     </div>`;
   }
   function PlayerColor(i) { return PLAYER_COLORS[i % PLAYER_COLORS.length]; }
