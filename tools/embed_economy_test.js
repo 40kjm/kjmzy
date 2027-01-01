@@ -24,11 +24,13 @@ const B = db.register('测乙', 'test1234').user;
 const C = db.register('测丙', 'test1234').user;
 const start = coins('测甲');
 
-// 目录只保留中文、免注册、服务器中转的可嵌站点
+// 目录保留山河沙盘 + 中文免注册可跨网联机站点
 const ext = game.GAMES.filter(g => g.external);
-ok(ext.length === 2, '外嵌目录为两个中文站');
-ok(ext.every(g => ['hullqin', 'boardgame_hub'].includes(g.id)), '外嵌站点 ID 正确');
-ok(ext.every(g => g.economy === 'external' && g.netMode === 'server'), '外嵌站点标记为服务器中转/经济兼容');
+ok(ext.length === 3, '外嵌目录为山河沙盘与两个中文站');
+ok(ext.every(g => ['shanhe', 'hullqin', 'boardgame_hub'].includes(g.id)), '外嵌站点 ID 正确');
+ok(ext.find(g => g.id === 'shanhe').external === 'https://shanheshapan.us.ci/', '山河沙盘保留原版内嵌地址');
+ok(ext.every(g => g.economy === 'external'), '外嵌站点标记为经济兼容');
+ok(ext.filter(g => g.id !== 'shanhe').every(g => g.netMode === 'server'), '除沙盘外均为服务器中转');
 
 // 建房与参与
 const r = game.createEmbedRoom(A, 'hullqin');
@@ -66,6 +68,12 @@ ok(res.settled === true, '单人投票即过半，结算完成');
 ok(coins('测甲') === aBefore + win + part, '结算后房主获得胜利+参与奖励');
 ok(coins('测丙') === start + part * 2, '新参与者获得参与奖励');
 ok(U('测乙').games === 1 && U('测乙').wins === 1, '胜场与对局数统计正确');
+
+// 山河沙盘：单人也走平台经济，可单人结算
+const r3 = game.createEmbedRoom(A, 'shanhe');
+ok(r3.url === 'https://shanheshapan.us.ci/' && r3.gameName === '山河沙盘', '山河沙盘开房指向原版地址');
+res = game.settleEmbedRoom(A, r3.id, 'draw');
+ok(res.settled === true && res.winner === 'draw', '山河沙盘单人平局结算完成');
 
 db.save();
 fs.unlinkSync(tmp);

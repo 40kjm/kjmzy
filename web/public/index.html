@@ -14,8 +14,8 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <meta property="og:image" content="/assets/cover.jpg">
   <script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
-  <link rel="stylesheet" href="/style.css?v=20261231a">
-  <link rel="stylesheet" href="/game_ui.css?v=20261231a">
+  <link rel="stylesheet" href="/style.css?v=20261231b">
+  <link rel="stylesheet" href="/game_ui.css?v=20261231b">
 </head>
 <body>
   <canvas id="starfield"></canvas>
@@ -90,7 +90,7 @@
       <div class="picker-hero">
         <div class="hero-tag">◈ GAME LIBRARY · 实时联机</div>
         <h2>今天玩点什么？</h2>
-        <p>四款经典桌游已配好服务端规则与 AI，另内嵌《HullQin 桌游合集》《PlayStrategy 棋类大厅》《PokerTH 德州扑克》与《山河沙盘》《华夏文明》《三国 SLG》等即玩网页，无需设置。</p>
+        <p>内置斗地主、卡坦岛、车票之旅、阿瓦隆、骰子工坊，均已配好服务端规则与 AI；另内嵌《山河沙盘》《中文桌游合集》《同桌 · 中文桌游》等中文联机桌游，进入即玩，无需设置。</p>
       </div>
       <div id="game-cards" class="game-cards"></div>
       <div class="picker-foot">
@@ -209,7 +209,7 @@
       </div>
     </section>
 
-    <!-- 原版网页内嵌通用容器（山河沙盘 / 江山时序 / 华夏文明 / 三国 SLG） -->
+    <!-- 原版网页内嵌通用容器（山河沙盘 / 中文桌游合集 / 同桌中文桌游） -->
     <section id="view-shanhe" class="view shanhe-view hidden">
       <div class="shanhe-bar">
         <button class="btn ghost" id="btn-shanhe-back">← 返回选游</button>
@@ -247,10 +247,10 @@
   </div>
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/fx.js?v=20261231a"></script>
-  <script src="/game_ui.js?v=20261231a"></script>
-  <script src="/visual.js?v=20261231a"></script>
-  <script src="/app.js?v=20261231a"></script>
+  <script src="/fx.js?v=20261231b"></script>
+  <script src="/game_ui.js?v=20261231b"></script>
+  <script src="/visual.js?v=20261231b"></script>
+  <script src="/app.js?v=20261231b"></script>
   <script>
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       navigator.serviceWorker.register('/service-worker.js').catch(() => {});

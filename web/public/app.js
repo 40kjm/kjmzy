@@ -237,7 +237,7 @@ function openExternalTab(url) {
   }
 }
 function openShanhe(url, game) {
-  const g = game || S.games.find(x => x.external === url) || S.games.find(x => x.id === 'hullqin');
+  const g = game || S.games.find(x => x.external === url) || S.games.find(x => x.id === 'shanhe') || S.games.find(x => x.id === 'hullqin');
   if (!g) return;
   S.externalGame = g;
   S.embedRoom = null;
@@ -254,7 +254,7 @@ function openShanhe(url, game) {
   const st = S.settings || {};
   $('external-title').textContent = (g.icon ? g.icon + ' ' : '') + g.name;
   $('external-note').textContent = `${g.netLabel || '中文联机'} · 开房 -${st.roomCost || 0} · 胜利 +${st.gameReward || 0} · 参与 +${st.participateReward || 0} · 中途退出 -${st.leavePenalty || 0}`;
-  $('btn-shanhe-netcheck').classList.add('hidden');
+  $('btn-shanhe-netcheck').classList.toggle('hidden', g.id !== 'shanhe');
   const frame = $('shanhe-frame');
   frame.title = g.name;
   $('embed-loading').classList.remove('hidden');
@@ -350,7 +350,7 @@ function runNetCheck() {
     setTimeout(() => {
       if (types.has('relay(TURN)')) finish('warn', '你的网络需要使用 TURN 中继，而山河沙盘官方只配了 STUN，跨网直连容易失败。建议两台设备连同一 Wi-Fi，或用一台开手机热点。');
       else if (types.has('srflx(公网映射)')) finish('ok', '检测到公网映射（srflx）：普通家庭宽带 / 4G 之间大概率可跨网直连；若对端是校园网、公司网或运营商大内网，仍可能连不上，可改用热点或本平台服务器中转游戏。');
-      else if (types.has('host(本机)')) finish('warn', '只检测到本机地址（host）：你的网络很可能处于严格 NAT / 大内网，跨网直连概率低。建议两台设备同 Wi-Fi 或手机热点，或直接玩服务器中转的三国 SLG / 本平台五款桌游。');
+      else if (types.has('host(本机)')) finish('warn', '只检测到本机地址（host）：你的网络很可能处于严格 NAT / 大内网，跨网直连概率低。建议两台设备同 Wi-Fi 或手机热点；要稳定跨网多人，直接玩服务器中转的《中文桌游合集》《同桌 · 中文桌游》或本平台内置桌游。');
       else finish('warn', '没有拿到可用 ICE 候选：当前网络可能封锁了 UDP 3478。可换 Wi-Fi / 流量重试，或使用服务器中转游戏。');
     }, 4200);
   } catch (e) { finish('err', '探测启动失败：' + (e.message || '未知错误')); }
@@ -418,9 +418,9 @@ function connectSse() {
 
 // ---------- 选游页 ----------
 function externalGuide(game) {
-  const g = game || S.externalGame || S.games.find(x => x.id === 'hullqin') || {};
-  const key = g.guide || 'hullqin_guide';
-  openModal(key, (g.name || '中文桌游合集') + ' · 玩法说明');
+  const g = game || S.externalGame || S.games.find(x => x.id === 'shanhe') || {};
+  const key = g.guide || 'shanhe_guide';
+  openModal(key, (g.name || '山河沙盘') + ' · 玩法说明');
 }
 function renderPicker() {
   const wrap = $('game-cards');
@@ -1115,6 +1115,18 @@ function renderModal() {
   else if (S.modal === 'codes') renderCodes();
   else if (S.modal === 'account') renderAccount();
   else if (S.modal === 'admin') renderAdmin();
+  else if (S.modal === 'shanhe_guide') {
+    const st = S.settings || {};
+    $('modal-body').innerHTML = `
+      <p style="line-height:1.9;font-size:13px">
+        《山河沙盘》为本平台<strong>原版内嵌</strong>的宣纸水墨风沙盘策略游戏，保留其原始规则、画风、存档与联机体系。<br><br>
+        · 进入后按原站引导即可开始，自带新手教程与沙盘推演说明，可单人玩，也可邀请好友联机。<br>
+        · <strong>跨网联机说明</strong>：原版采用 WebRTC 点对点直连（STUN，无 TURN 中继）+ 原站信令，不同网络<strong>有机会直连</strong>，但在对称 NAT / 校园网 / 公司网 / 手机大内网下可能失败；此时建议两台设备连同一 Wi-Fi、一台开手机热点，或在原版「手动联机」里整段粘贴 SH1 邀请码/回复码。可点顶栏「跨网联机自检」先测本机网络。<br>
+        · <strong>兼容小白币经济</strong>：进入时平台自动开房扣 ${st.roomCost || 0} 币（记流水），结束时点右侧「💰 结算」选胜者，过半在场玩家确认后自动发胜利 +${st.gameReward || 0}、参与 +${st.participateReward || 0} 币；中途退出/关页扣 ${st.leavePenalty || 0} 币。原站没有对局结果接口，胜负由玩家投票确认。<br>
+        · 原站账号、存档与科技喵的小白币/账户体系各自独立。<br>
+        · 想返回本平台，点左上角「← 返回选游」即可。
+      </p>`;
+  }
   else if (S.modal === 'hullqin_guide' || S.modal === 'boardgame_hub_guide') {
     const isHub = S.modal === 'boardgame_hub_guide';
     const st = S.settings || {};
@@ -1140,7 +1152,7 @@ function renderModal() {
         <strong>跨网联机建议</strong><br>
         1. 两台设备连同一 Wi-Fi，或一台开手机热点、另一台连上；<br>
         2. 原版主菜单「联机对战 → 手动联机」整段复制 SH1 邀请码 / 回复码；<br>
-        3. 需要稳定跨网多人，直接玩服务端中转的《HullQin 桌游合集》《三国 SLG》或本平台五款内置桌游。
+        3. 需要稳定跨网多人，直接玩服务端中转的《中文桌游合集》《同桌 · 中文桌游》或本平台内置桌游。
       </p>
       <div class="row"><button class="btn primary" id="btn-net-retry">重新检测</button></div>`;
     const retry = $('btn-net-retry');
@@ -1575,7 +1587,7 @@ $('btn-shanhe-back').onclick = () => {
 };
 $('btn-shanhe-guide').onclick = () => externalGuide(S.externalGame);
 $('btn-shanhe-netcheck').onclick = runNetCheck;
-$('btn-shanhe-new').onclick = () => openExternalTab((S.externalGame && S.externalGame.external) || 'https://game.hullqin.cn/');
+$('btn-shanhe-new').onclick = () => openExternalTab((S.externalGame && S.externalGame.external) || 'https://shanheshapan.us.ci/');
 $('btn-picker').onclick = showPicker;
 $('btn-enter-lobby').onclick = showLobby;
 $('btn-shop').onclick = () => openModal('shop', '皮肤商城');

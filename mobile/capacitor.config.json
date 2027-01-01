@@ -10,6 +10,8 @@
     "allowNavigation": [
       "techmeow-boardgame.app.workbuddy.host",
       "*.workbuddy.host",
+      "shanheshapan.us.ci",
+      "*.shanheshapan.us.ci",
       "game.hullqin.cn",
       "*.myqcloud.com",
       "qixuanchu.com",
