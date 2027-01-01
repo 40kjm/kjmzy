@@ -93,7 +93,7 @@ const CARDS = {
   /* 建设牌 22 张 */
   solar:      { name: '太阳能阵列', short: '太阳能阵列', type: 'build', cost: 2,  count: 4, income: 1, starDependent: true,  desc: '每回合生产 +1；依赖恒星，恒星被毁即失效' },
   fusion:     { name: '聚变反应堆', short: '聚变堆',     type: 'build', cost: 3,  count: 4, income: 1, starDependent: false, desc: '每回合生产 +1；不依赖恒星' },
-  dyson:      { name: '戴森球',     short: '戴森球',     type: 'build', cost: 6,  count: 2, income: 3, starDependent: true,  onePerPlayer: true, desc: '每回合生产 +3；依赖恒星；每人只能建 1 个' },
+  dyson:      { name: '戴森球',     short: '戴森球',     type: 'build', cost: 6,  count: 2, income: 3, starDependent: true,  onePerPlayer: true, desc: '每回合生产 +3；依赖恒星；每个星系全场只能建造 1 个（绑定建造时所在星系）' },
   antimatter: { name: '反物质引擎', short: '反物质',     type: 'build', cost: 6,  count: 2, income: 2, starDependent: false, desc: '每回合生产 +2；不依赖恒星' },
   bunker:     { name: '掩体星环',   short: '掩体星环',   type: 'build', cost: 6,  count: 4, defense: 2, desc: '可在等级 ≤2 的打击中保命（只保人，不保星系，也不保其它建筑）' },
   ghost:      { name: '量子幽灵',   short: '量子幽灵',   type: 'build', cost: 8,  count: 2, defense: 3, desc: '可在等级 ≤3 的打击中保命' },
@@ -176,7 +176,7 @@ function discardAdd(room, card, ownerIdx, tag, extra) {
   g.batchSeq = (g.batchSeq || 0) + 1;
   const entry = {
     uid: card.uid, key: card.key, ownerIdx, tag: tag || 'discard',
-    batch: g.batchSeq, turn: g.turnIndex
+    batch: g.batchSeq, turn: g.turnIndex, at: Date.now()
   };
   if (extra && extra.targetGalaxy != null) entry.targetGalaxy = extra.targetGalaxy;
   g.discardCurrent.push(entry);
@@ -451,9 +451,15 @@ function resolveStrike(room, st, log) {
   }
 
   if (defended) {
-    pushLog(room, `🛡️ ${def.name} 抵达 ${gname(st.target)}，被防御挡下（人存活）。`, 'hit');
-    log(`🛡️ ${target.name} 挡下了 ${def.name}。`);
+    const block = defenders.find(b => b.key !== 'ghost') || defenders[0];   // 优先用掩体星环挡，量子幽灵代价比它大
+    pushLog(room, `🛡️ ${def.name} 抵达 ${gname(st.target)}，被「${CARDS[block.key].name}」挡下（人存活）。`, 'hit');
+    log(`🛡️ ${target.name} 用「${CARDS[block.key].name}」挡下了 ${def.name}。`);
     applyGalaxyEffects(room, st, def, log);
+    if (block.key === 'ghost') {
+      // 官方卡面：量子幽灵「存活但弃置所有建设牌」
+      const n = discardAllBuilds(room, target);
+      if (n) pushLog(room, `👻 ${target.name} 靠量子幽灵保住了命，但全部建设牌被弃置。`, 'hit');
+    }
     finishStrike(room, st, false, log);
   } else {
     pushLog(room, `💥 ${def.name} 抵达 ${gname(st.target)}：${target.name} 的文明被摧毁。`, 'kill');
@@ -551,7 +557,12 @@ function doBuild(room, i, action, log) {
   if (def.type !== 'build') throw new Error('这不是建设牌');
   if (def.escape) throw new Error('光速飞船不能建造，只能在遭到致命打击时选择启动');
   if (d.energy < def.cost) throw new Error(`能量不足（需要 ${def.cost}，当前 ${d.energy}）`);
-  if (def.onePerPlayer && d.build.some(b => b.key === card.key)) throw new Error('每个玩家只能建造 1 个戴森球');
+  if (card.key === 'dyson') {
+    // 官方卡面：每个星系只能建造 1 个（同一星系全场唯一，绑定建造时所在星系）
+    const clash = room.players.some(q => q.df && q.df.alive && q.df.build.some(b => b.key === 'dyson' && b.galaxy === d.galaxy));
+    if (clash) throw new Error(`每个星系全场只能建造 1 个戴森球（${gname(d.galaxy)} 已有）`);
+    card.galaxy = d.galaxy;   // 仅服务端记录，不下发（避免泄露坐标）
+  }
   d.hand.splice(k, 1);
   d.energy -= def.cost;
   d.build.push(card);
@@ -676,7 +687,7 @@ function resolveNoResponse(room, log) {
   const g = room.game, B = g.broadcast;
   if (!B) return;
   const caster = room.players[B.casterIdx];
-  caster.df.energy = Math.max(0, caster.df.energy - B.cost) + 1;
+  caster.df.energy += 1;   // 官方：广播背面打出不消耗能量，仅结算时扣费；无人回应只 +1
   discardAdd(room, B.card, B.casterIdx, 'cast');
   pushLog(room, `🔇 无人回应：${caster.name} 的广播落空，+1 能量`, 'broadcast');
   g.broadcast = null;
@@ -708,19 +719,12 @@ function chooseResponder(room, rIdx, log) {
     discardAdd(room, rCard, rIdx, 'response');
   }
 
-  // 其他回应者：牌被弃置、能量照付，补偿 +1
+  // 其他回应者：官方规则「其余人收回广播牌」——牌拿回手牌，不扣能量（费用只在结算时付）
   B.candidates.forEach(c => {
     if (c.idx === rIdx) return;
-    const rv = B.responses[c.idx];
-    if (!rv) return;
+    if (!B.responses[c.idx]) return;
     const o = room.players[c.idx];
-    const oc = o.df.hand.find(x => x.uid === rv.uid);
-    if (oc) {
-      o.df.hand.splice(o.df.hand.indexOf(oc), 1);
-      discardAdd(room, oc, c.idx, 'rejected');
-    }
-    o.df.energy = Math.max(0, o.df.energy - CARDS[rv.key].cost) + 1;
-    pushLog(room, `↩ ${o.name} 的回应未被采纳：弃置「${CARDS[rv.key].name}」，返还 1 点能量`, 'broadcast');
+    pushLog(room, `↩ ${o.name} 的回应未被采纳：收回广播牌（能量不变）`, 'broadcast');
   });
 
   pushLog(room, `📻 ${caster.name}（${faceCn(cFace)}）× ${resp.name}（${faceCn(r.face)}）→ 发布方 +${cGain}，回应方 +${rGain}`, 'broadcast');
@@ -973,7 +977,7 @@ function botChoose(room, i) {
     const def = CARDS[key];
     if (e < def.cost) continue;
     if (def.starDependent && starDead) continue;
-    if (def.onePerPlayer && d.build.some(b => b.key === key)) continue;
+    if (key === 'dyson' && room.players.some(q => q.df && q.df.alive && q.df.build.some(b => b.key === 'dyson' && b.galaxy === d.galaxy))) continue;
     return { type: 'build', card: card.uid };
   }
   // 2) 没有防御就补防御
@@ -1181,14 +1185,16 @@ function view(room, username) {
     eliminatedTurn: meD.eliminatedTurn || null
   } : null;
 
-  /* 弃牌堆：公开明牌 */
+  /* 弃牌堆：公开明牌；官方网页版规则——列表不标归属，仅弃牌瞬间 15 秒内可见是谁弃的 */
   const discardEntry = e => {
     const owner = room.players[e.ownerIdx];
+    const fresh = Date.now() - (e.at || 0) < 15000;
     const o = {
       uid: e.uid, key: e.key, name: CARDS[e.key].name, icon: CARD_ICON[e.key] || '🃏',
       tag: e.tag, turn: e.turn, batch: e.batch,
-      ownerName: owner ? owner.name : '?'
+      ownerVisible: fresh
     };
+    if (fresh) o.ownerName = owner ? owner.name : '?';
     if (CARDS[e.key].immediate && e.targetGalaxy != null) o.targetGalaxy = e.targetGalaxy;
     return o;
   };

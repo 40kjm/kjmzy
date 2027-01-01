@@ -570,7 +570,12 @@
     /* ---------- 侧栏：弃牌堆（明牌） ---------- */
     const discCur = (v.discard && v.discard.current) || [];
     const discLast = (v.discard && v.discard.last) || [];
-    const discChip = d => `<span class="df-disc-chip" title="${esc((d.ownerName || '') + ' · ' + d.name + (d.targetGalaxy ? ' → ' + d.targetGalaxy + ' 号星系' : ''))}">${d.icon || '🃏'}${esc(d.name || '')}</span>`;
+    const discChip = d => {
+      const fresh = !!d.ownerVisible;   // 官方网页版：弃牌瞬间 15 秒内可见归属，之后完全匿名
+      const label = (fresh ? '👤' + esc(d.ownerName || '?') + ' ' : '') + (d.icon || '🃏') + esc(d.name || '');
+      const tip = d.name + (d.targetGalaxy ? ' → ' + d.targetGalaxy + ' 号星系' : '') + (fresh ? '（刚弃置：' + (d.ownerName || '') + '）' : '');
+      return `<span class="df-disc-chip${fresh ? ' df-disc-fresh' : ''}" title="${esc(tip)}">${label}</span>`;
+    };
     const discHtml = (discCur.length || discLast.length)
       ? `${discCur.length ? `<div class="df-disc-row"><span class="df-disc-k">本回合</span>${discCur.slice(-10).map(discChip).join('')}</div>` : ''}
          ${discLast.length ? `<div class="df-disc-row"><span class="df-disc-k">上回合</span>${discLast.slice(-10).map(discChip).join('')}</div>` : ''}`

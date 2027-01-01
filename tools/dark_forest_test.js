@@ -87,13 +87,13 @@ function next(room, i) { plugin.act(room, room.players[i].username, { type: 'end
   // 弃牌后本回合不能再出牌
   throws(() => plugin.act(room, room.players[0].username, { type: 'discard', card: handOf(room, 0)[0].uid }, log), '出过牌不能弃牌');
 
-  // 戴森球唯一
+  // 戴森球唯一（每个星系全场只能建 1 个）
   A.energy = 30;
   const d1 = handOf(room, 0).find(c => c.key === 'dyson');
   plugin.act(room, room.players[0].username, { type: 'build', card: d1.uid }, log);
   const d2 = handOf(room, 0).find(c => c.key === 'dyson');
   eq(plugin.incomeOf(room, 0).gain, 1 + 1 + 3, '太阳能 + 戴森球 = 5');
-  throws(() => plugin.act(room, room.players[0].username, { type: 'build', card: d2.uid }, log), '只能建 1 个戴森球');
+  throws(() => plugin.act(room, room.players[0].username, { type: 'build', card: d2.uid }, log), '同一星系只能建 1 个戴森球');
 
   // 拆除返还一半
   const before = A.energy;
@@ -101,6 +101,13 @@ function next(room, i) { plugin.act(room, room.players[i].username, { type: 'end
   plugin.act(room, room.players[0].username, { type: 'demolish', card: solar.uid }, log);
   eq(A.energy, before + 1, '拆除太阳能返还 1（2/2）');
   eq(plugin.incomeOf(room, 0).gain, 4, '拆掉太阳能后产能 1+3');
+
+  // 不同星系的玩家可以建戴森球
+  next(room, 0);   // 交给 1 号（2 号星系，与 1 号星系的戴森球不冲突）
+  room.players[1].df.energy = 20;
+  setHand(room, 1, ['dyson']);
+  plugin.act(room, room.players[1].username, { type: 'build', card: handOf(room, 1)[0].uid }, log);
+  ok(room.players[1].df.build.some(b => b.key === 'dyson'), '不同星系的玩家可以建戴森球');
 }
 
 /* ---------- 4. 广播：射程 / 强制回应 / 合作与伪装 / 无人回应 ---------- */
@@ -170,7 +177,7 @@ function next(room, i) { plugin.act(room, room.players[i].username, { type: 'end
   r4.players[0].df.energy = 2;
   plugin.act(r4, r4.players[0].username, { type: 'broadcast', card: handOf(r4, 0)[0].uid, target: 7 }, log);
   eq(r4.game.phase, 'action', '没人能回应时立刻结算');
-  eq(r4.players[0].df.energy, 1, '超距广播 2 费 + 无人回应 +1 = 净 -1');
+  eq(r4.players[0].df.energy, 3, '官方：背面打出不扣费，无人回应只 +1（2+1=3）');
   ok(!plugin.view(r4, r4.players[1].username).visual.events.some(e => /超距/.test(e.text)), '战报不写广播档位');
 
   // 4.5 监听基地：可以不回应
@@ -189,7 +196,7 @@ function next(room, i) { plugin.act(room, room.players[i].username, { type: 'end
   eq(r5.game.phase, 'action', '拒绝回应后结算');
   eq(r5.players[0].df.energy, 5, '无人回应：发布者 +1');
 
-  // 4.6 多人回应：发布者挑选，未选中者付牌费 +1
+  // 4.6 多人回应：发布者挑选，未选中者收回广播牌（能量不变）
   const r6 = mk(3, false);
   plugin.setup(r6, log);
   seat(r6, [5, 5, 5]);   // 都在太阳系？不允许重复，改用相邻
@@ -214,8 +221,8 @@ function next(room, i) { plugin.act(room, room.players[i].username, { type: 'end
   plugin.act(r6, r6.players[0].username, { type: 'choose', target: 1 }, log);   // 发布者是合作面，选到伪装回应者
   eq(r6.players[0].df.energy, 4, '合作 × 伪装：发布方 +0');
   eq(r6.players[1].df.energy, 8, '伪装回应者 +5');
-  eq(r6.players[2].df.energy, 4, '未选中者付牌费 0 并 +1 补偿');
-  eq(handOf(r6, 2).length, 0, '未选中者的牌也进弃牌堆');
+  eq(r6.players[2].df.energy, 3, '官方：未选中者收回广播牌，能量不变');
+  eq(handOf(r6, 2).length, 1, '未选中者的广播牌拿回手牌');
 }
 
 /* ---------- 5. 打击：飞行、命中、奖励、死亡后继续飞 ---------- */
@@ -280,6 +287,22 @@ function next(room, i) { plugin.act(room, room.players[i].username, { type: 'end
   ok(r2.players[1].df.alive === true, '光粒被掩体（防 2 ≥ 等级 2）挡下');
   ok(r2.game.markers[2].black === true, '光粒无论是否被防住都毁灭恒星');
   eq(plugin.incomeOf(r2, 1).gain, 1, '恒星毁灭后太阳能失效，只剩基础 +1');
+
+  // 6.2b 量子幽灵挡光粒：存活但弃置所有建设牌，恒星仍被毁
+  const r2b = mk(3, false);
+  plugin.setup(r2b, log);
+  seat(r2b, [1, 2, 8]);
+  setHand(r2b, 0, ['photoid']);
+  setHand(r2b, 1, ['star_coop']);
+  setHand(r2b, 2, ['star_coop']);
+  giveBuild(r2b, 1, 'ghost');
+  giveBuild(r2b, 1, 'fusion');
+  r2b.players[0].df.energy = 6;
+  plugin.act(r2b, r2b.players[0].username, { type: 'strike', card: handOf(r2b, 0)[0].uid, target: 2 }, log);
+  next(r2b, 0); next(r2b, 1); next(r2b, 2);
+  ok(r2b.players[1].df.alive === true, '量子幽灵挡下光粒（防 3 ≥ 等级 2）');
+  eq(r2b.players[1].df.build.length, 0, '官方：量子幽灵存活但弃置所有建设牌');
+  ok(r2b.game.markers[2].black === true, '恒星仍被光粒摧毁');
 
   // 6.3 湮灭：量子幽灵保命，但建筑全毁
   const r3 = mk(3, false);
@@ -471,6 +494,22 @@ function next(room, i) { plugin.act(room, room.players[i].username, { type: 'end
   eq(room.status, 'finished', '回合上限触发终局');
   eq(room.game.result.winner, room.players[0].username, '热寂：能量最高者胜');
   ok(/热寂/.test(room.game.result.reason), '热寂原因写明');
+}
+
+/* ---------- 13. 弃牌堆归属：15 秒内可见，之后完全匿名（官方网页版规则） ---------- */
+{
+  const room = mk(3, false);
+  plugin.setup(room, log);
+  seat(room, [1, 2, 8]);
+  setHand(room, 0, ['star_coop', 'nuke']);
+  room.players[0].df.energy = 4;
+  plugin.act(room, room.players[0].username, { type: 'discard', card: handOf(room, 0).find(c => c.key === 'star_coop').uid }, log);
+  const v1 = plugin.view(room, room.players[1].username).visual;
+  ok(v1.discard.last.some(d => d.key === 'star_coop' && d.ownerVisible === true && d.ownerName === '玩家0'), '刚弃置 15 秒内看得到是谁弃的');
+  room.game.discardLast.forEach(d => { d.at = Date.now() - 20000; });
+  const v2 = plugin.view(room, room.players[1].username).visual;
+  ok(v2.discard.last.every(d => !d.ownerVisible && d.ownerName === undefined), '15 秒后弃牌堆列表完全匿名');
+  ok(v2.discard.last.some(d => d.key === 'star_coop'), '匿名后牌名与类型仍公开');
 }
 
 console.log(`PASS ${pass} 项三体·黑暗森林（官方规则）断言`);
