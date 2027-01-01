@@ -131,7 +131,8 @@ function initBoardViewport() {
   }, { passive:false });
   vp.addEventListener('pointerdown', e => {
     if (!document.body.classList.contains('immersive')) return;
-    const onTarget = e.target.closest('[data-catan],[data-ttr-route],[data-dd-card],[data-tip]');
+    // 落在任何可点元素上时不要抢指针：一旦 setPointerCapture，click 会被重定向到 vp，按钮全部失效
+    const onTarget = e.target.closest('button, a, input, select, textarea, [data-catan], [data-ttr-route], [data-dd-card], [data-df-card], [data-df-gal], [data-df-build], [data-df-respond], [data-tip]');
     if (e.button === 0 && onTarget) return;
     drag = { x:e.clientX, y:e.clientY, tx:S.mapCam.tx, ty:S.mapCam.ty };
     vp.classList.add('dragging');
@@ -729,12 +730,15 @@ function renderPopover() {
   if (name === 'embed') { renderEmbedPanel(); return; }
   if (!v) return;
   $('pop-title').textContent = PANEL_TITLES[name] || '面板';
-  if (S.actHome && $('stage-actions').parentNode !== S.actHome && name !== 'act') S.actHome.appendChild($('stage-actions'));
+  if (S.actHome && $('stage-actions') && $('stage-actions').parentNode !== S.actHome && name !== 'act') S.actHome.appendChild($('stage-actions'));
   if (name === 'act') {
+    // 注意：先拿引用再清空，否则 innerHTML 会把 #stage-actions 一起销毁，getElementById 只能拿到 null
+    const actsEl = $('stage-actions') || ensureActsEl();
     body.innerHTML = '';
-    body.appendChild($('stage-actions'));
+    if (!actsEl) return;
+    body.appendChild(actsEl);
     const hint = $('stage-body').textContent.trim();
-    if (hint) { const p = document.createElement('div'); p.className = 'stage-hint'; p.textContent = hint; body.insertBefore(p, $('stage-actions')); }
+    if (hint) { const p = document.createElement('div'); p.className = 'stage-hint'; p.textContent = hint; body.insertBefore(p, actsEl); }
   } else if (name === 'res') {
     const vis = v.visual || {};
     const res = vis.myRes || {};
@@ -764,6 +768,19 @@ function renderPopover() {
   }
 }
 
+// 取行动按钮容器；若被误销毁则重建，避免整个 renderStage 因 null 抛错卡死 UI
+function ensureActsEl() {
+  let el = $('stage-actions');
+  if (el) return el;
+  let host = (S.actHome && document.body.contains(S.actHome)) ? S.actHome : null;
+  if (!host) host = document.querySelector('#view-lobby .col-mid') || $('view-lobby') || document.body;
+  el = document.createElement('div');
+  el.id = 'stage-actions';
+  el.className = 'stage-actions';
+  host.appendChild(el);
+  return el;
+}
+
 function renderStage(v) {
   if (!v) { if (window.GameUI) GameUI.render($('visual-stage'), null); else if (window.renderVisual) renderVisual($('visual-stage'), null); return; }
   const meta = window.GameUI && GameUI.meta(v.gameId);
@@ -789,7 +806,7 @@ function renderStage(v) {
   const lines = (v.uiSpec && v.uiSpec.lines) ? v.uiSpec.lines : [];
   $('stage-body').textContent = (v.uiSpec && v.uiSpec.title ? '【' + v.uiSpec.title + '】\n' : '') + lines.join('\n');
 
-  const acts = $('stage-actions');
+  const acts = ensureActsEl();
   acts.className = 'stage-actions act-' + (meta ? meta.skin : 'base');
   acts.innerHTML = '';
   const matcher = (v.tutorial && window.GameUI) ? GameUI.highlightMatcher(v) : null;

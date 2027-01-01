@@ -1,10 +1,10 @@
 'use strict';
 // 仅缓存前端静态壳；API、SSE、上传与内嵌游戏一律直连网络
-const CACHE = 'techmeow-shell-v20270101b';
+const CACHE = 'techmeow-shell-v20270101c';
 const SHELL = [
-  '/', '/style.css?v=20270101b', '/game_ui.css?v=20270101b',
-  '/fx.js?v=20270101b', '/game_ui.js?v=20270101b',
-  '/visual.js?v=20270101b', '/app.js?v=20270101b',
+  '/', '/style.css?v=20270101c', '/game_ui.css?v=20270101c',
+  '/fx.js?v=20270101c', '/game_ui.js?v=20270101c',
+  '/visual.js?v=20270101c', '/app.js?v=20270101c',
   '/manifest.webmanifest', '/favicon.ico',
   '/icons/icon-192.png', '/icons/icon-512.png', '/assets/cover.jpg'
 ];

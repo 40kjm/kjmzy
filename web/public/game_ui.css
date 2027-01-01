@@ -475,6 +475,13 @@
 .tut-actions { display:flex; gap:8px; margin-top:12px; }
 .tut-actions .btn { flex:1; font-size:11px; padding:7px 6px; }
 @media (max-width:1100px) { .tut-panel { width:290px; left:10px; } }
+/* 教程面板在桌面端占左栏，对局舞台让出位置，避免压住星图/手牌导致点不到 */
+@media (min-width:761px) {
+  body:has(.tut-panel:not(.hidden)) .lobby-view.in-game { padding-left:354px; }
+}
+@media (min-width:761px) and (max-width:1100px) {
+  body:has(.tut-panel:not(.hidden)) .lobby-view.in-game { padding-left:318px; }
+}
 
 /* ================= 各游戏主色覆盖 ================= */
 .col-mid[data-game="dou_dizhu"] { --primary:#16855b; --accent:#f7cf6b; border-color:rgba(247,207,107,.35); }
