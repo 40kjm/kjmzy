@@ -278,7 +278,7 @@ function view(room, username) {
         need: g.questSizes[g.quest], players: room.players.map(q => q.name),
         selectable: idxOf(room, username) === g.leader
       } : null,
-      myRole:p ? ROLE_CN[p.role] : '', myLoyalty:p ? p.loyalty : '', sees:night.sees, result:g.result || null },
+      myRole:p ? ROLE_CN[p.role] : '', myLoyalty:p ? p.loyalty : '', myUsername:username, sees:night.sees, result:g.result || null },
     secret: p ? { role:ROLE_CN[p.role], loyalty:p.loyalty, sees:night.sees } : null
   };
 }

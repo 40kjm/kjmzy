@@ -559,7 +559,7 @@ function botAction(room, p, log) {
       return { type:'play_dev', card:'monopoly', give:target };
     }
     if ((g.freeRoads || 0) > 0 && roadE.length) return { type:'build', building:'road', edge:roadE[0] };
-    if (canPay(p.res, COST.dev)) return { type:'buy_dev' };
+    if (canPay(p.res, COST.dev) && (g.devDeck || []).length) return { type:'buy_dev' };
     if (canPay(p.res, COST.road) && roadE.length && Math.random() < .55) return { type:'build', building:'road', edge:roadE[0] };
     const want = RES.slice().sort((a,b) => (p.res[a]||0) - (p.res[b]||0))[0];
     const give = RES.find(k => k !== want && (p.res[k]||0) >= bankRatioFor(room, p.username, k));
@@ -807,7 +807,7 @@ function view(room, username) {
         buttons.push({ label: free ? `🛣️ 免费铺路（剩余 ${g.freeRoads}，点选位置）` : '🛣️ 铺路（点选位置）',
           action:{type:'select',building:'road'}, enabled:true });
       }
-      if (canPay(p.res, COST.dev)) buttons.push({ label:'🃏 抽发展卡', action:{type:'buy_dev'}, enabled:true });
+      if (canPay(p.res, COST.dev) && (g.devDeck || []).length) buttons.push({ label:'🃏 抽发展卡', action:{type:'buy_dev'}, enabled:true });
       if (p.devCards.includes('road') && g.devPlayedRound !== g.round && p.devBoughtRound !== g.round)
         buttons.push({ label:'🃏 打出修路卡（免费 2 条路）', action:{type:'play_dev',card:'road'}, enabled:true });
       if (p.devCards.includes('knight') && g.devPlayedRound !== g.round && p.devBoughtRound !== g.round)
@@ -835,7 +835,15 @@ function view(room, username) {
       harbors:g.board.harbors || [], bankRates:p ? bankRates(room, p.username) : null,
       trade:g.trade || null, devDeckLeft:(g.devDeck || []).length,
       myTurn:!!myTurn && room.status === 'playing',
-      canTrade:!!myTurn && g.phase === 'main' && room.status === 'playing' }
+      canTrade:!!myTurn && g.phase === 'main' && room.status === 'playing',
+      players: room.players.map((q, i) => {
+        const sN = g.buildings.settlements.filter(x => x.owner === q.username).length;
+        const cN = g.buildings.cities.filter(x => x.owner === q.username).length;
+        return { username:q.username, name:q.name, isBot:!!q.isBot, colorIdx:i,
+          settlements:sN, cities:cN,
+          vp: sN + cN * 2 + (g.longestRoadOwner === q.username ? 2 : 0) + (g.largestArmyOwner === q.username ? 2 : 0) };
+      }),
+      meName: p ? p.name : '' }
   };
 }
 function timeoutMove(room) {

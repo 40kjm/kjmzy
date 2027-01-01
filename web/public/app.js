@@ -92,11 +92,11 @@ function applyLayoutMode() {
   document.body.dataset.topbar = S.topbarMode;
   document.body.classList.toggle('immersive', inGame);
   document.body.classList.toggle('immersive-embed', inEmbed);
-  $('top-peek-btn').classList.toggle('hidden', !(inGame && S.topbarMode === 'button'));
-  $('embed-peek-btn').classList.toggle('hidden', !(inEmbed && S.topbarMode === 'button'));
-  $('side-rail').classList.toggle('hidden', !inGame && !inEmbed);
+  const peek = $('top-peek-btn'); if (peek) peek.classList.toggle('hidden', !(inGame && S.topbarMode === 'button'));
+  const epeek = $('embed-peek-btn'); if (epeek) epeek.classList.toggle('hidden', !(inEmbed && S.topbarMode === 'button'));
+  const rail = $('side-rail'); if (rail) rail.classList.toggle('hidden', !inGame && !inEmbed);
   if ($('rail-embed')) $('rail-embed').classList.toggle('hidden', !inEmbed);
-  $('map-hud').classList.toggle('hidden', !inGame);
+  const hud = $('map-hud'); if (hud) hud.classList.toggle('hidden', !inGame);
   if (S.topbarMode === 'always') document.body.classList.add('top-hover');
   else if (!inGame && !inEmbed) document.body.classList.remove('top-hover');
 }
@@ -246,6 +246,8 @@ function openShanhe(url, game) {
     toast('已在新窗口打开');
     return;
   }
+  if (S.sidePanel) closeSidePanel();
+  $('side-rail').dataset.game = '';
   $('view-picker').classList.add('hidden');
   $('view-lobby').classList.add('hidden');
   $('view-chat').classList.add('hidden');
@@ -524,6 +526,8 @@ function resetRoomView() {
   $('btn-leave-room').disabled = true;
   $('btn-delete-room').classList.add('hidden');
   $('view-lobby').classList.remove('in-game');
+  if (S.sidePanel) closeSidePanel();
+  $('side-rail').dataset.game = '';
   $('chat-dock').classList.remove('collapsed');
   $('btn-chat-toggle').textContent = '−';
   const mid = $('view-lobby').querySelector('.col-mid');
@@ -566,6 +570,8 @@ function onEnteredRoom(v) {
   $('chat-dock').classList.add('collapsed');
   $('btn-chat-toggle').textContent = '＋';
   renderStage(v);
+  // 进入对局后默认展开行动 / 建造面板，按钮不用再四处找
+  if (!S.sidePanel) openSidePanel('act');
   renderRooms();
   startVoice(); // 自动开启实时语音，无需用户设置
 }
@@ -773,6 +779,7 @@ function renderStage(v) {
   $('view-lobby').classList.toggle('in-game', v.status === 'playing');
   const mid = $('view-lobby').querySelector('.col-mid');
   if (mid) mid.dataset.game = v.gameId || '';
+  const rail = $('side-rail'); if (rail) rail.dataset.game = v.gameId || '';
   $('stage-title').textContent = `${v.name} · ${v.gameName} · 房间 ${v.id}${v.tutorial ? ' · 教程' : ''}`;
   $('stage-status').textContent = v.tutorial ? '教程模式' : v.status === 'waiting' ? '等待中' : v.status === 'playing' ? '对局中' : '已结束';
   const lines = (v.uiSpec && v.uiSpec.lines) ? v.uiSpec.lines : [];
@@ -1139,6 +1146,20 @@ function renderModal() {
         · <strong>兼容小白币经济</strong>：进入时平台自动开房扣 ${st.roomCost || 0} 币（记流水），对局结束点右侧「💰 结算」选胜者，过半玩家确认后自动发胜利 +${st.gameReward || 0}、参与 +${st.participateReward || 0} 币；中途退出/关页扣 ${st.leavePenalty || 0} 币。第三方站点不提供胜负接口，因此胜负由玩家投票确认，不自动抓取对局数据。<br>
         · 账户、小白币、红包、皮肤、兑换码、聊天全部沿用科技喵原有体系。<br>
         · 想返回，点左上角「← 返回选游」（未结算返回按中途退出处理）。
+      </p>`;
+  }
+  else if (S.modal === 'dark_forest_guide') {
+    const st = S.settings || {};
+    $('modal-body').innerHTML = `
+      <p style="line-height:1.9;font-size:13px">
+        《三体·黑暗森林》是科技喵自研的 3-6 人文明博弈：每个文明只有一组<strong>隐藏坐标</strong>，在猜疑链中先发展、再定位、最后先发制人。<br><br>
+        · <strong>每回合一个行动</strong>：发展科技（≤5）、扩张工业（≤5）、构筑掩体（≤3）、探测坐标、广播坐标、光粒打击、静默观测。<br>
+        · <strong>探测</strong>：秘密获知一个文明的坐标，对方不会收到提示，这是只属于你的情报。<br>
+        · <strong>广播</strong>：公开某个文明的坐标，之后所有文明都能打击它；但广播者自己的坐标也会同时暴露。<br>
+        · <strong>打击</strong>：科技≥2 且工业≥1，知道目标坐标即可发动，消耗 1 工业并暴露自己；目标科技高于你时打击被偏转，否则先由掩体吸收，再扣 1 点文明核心（共 2 点）。核心归零，文明毁灭。<br>
+        · <strong>胜负</strong>：最后存活的文明获胜；第 10 轮结束按文明指数（核心×6 + 科技×2 + 工业 + 掩体×2）最高者获胜。<br>
+        · 教程局不计小白币；正式对局开房 -${st.roomCost || 0}，胜利 +${st.gameReward || 0}，参与 +${st.participateReward || 0}，中途退出 -${st.leavePenalty || 0}。<br>
+        · 进入对局后按右侧「🏗️ 行动」展开操作面板；可加服务端 AI 补位。
       </p>`;
   }
   else if (S.modal === 'net_check') {

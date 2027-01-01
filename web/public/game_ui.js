@@ -105,6 +105,29 @@
           active:v => vis(v).phase === 'assassinate', done:v => v.status === 'finished', match:/刺杀/ }
       ]
     },
+    dark_forest: {
+      name: '三体·黑暗森林', tag: '隐藏坐标 · 文明博弈', skin: 'df',
+      rules: [
+        '3-6 个文明，各持一组隐藏坐标（仅自己可见）；科技、工业、核心、掩体公开。',
+        '每回合选一个行动：发展科技（上限 5）、扩张工业（上限 5）、构筑掩体（上限 3）或静默观测。',
+        '探测：秘密获知一个文明的坐标，对方不会收到提示；这是只属于你的私密情报。',
+        '广播：公开目标坐标，全宇宙都能打击它；但广播者的坐标也会同时暴露。',
+        '打击：需科技≥2、工业≥1 且知道目标坐标，消耗 1 工业并暴露自己；目标科技高于你时被偏转，否则先由掩体吸收，再扣 1 点文明核心（共 2 点）。',
+        '最后存活的文明获胜；第 10 轮结束按文明指数（核心×6 + 科技×2 + 工业 + 掩体×2）最高者获胜。教程局不计小白币。'
+      ],
+      steps: [
+        { title:'先攀科技', desc:'开局科技只有 1，点「发展科技」升到 2——科技≥2 才有资格发动光粒打击。',
+          active:v => vis(v).me && vis(v).me.tech < 2, done:v => vis(v).me && vis(v).me.tech >= 2, match:/发展科技/ },
+        { title:'悄悄探测坐标', desc:'没有坐标就无法打击或广播。打开「行动」点「探测 某文明」，只有你知道结果。',
+          active:v => vis(v).me && !(vis(v).me.known || []).length, done:v => vis(v).me && (vis(v).me.known || []).length > 0, match:/探测/ },
+        { title:'积累工业与掩体', desc:'打击每次消耗 1 工业；低核心时点「构筑掩体」，每层掩体可挡下一次打击。',
+          active:v => vis(v).me && vis(v).me.industry < 3, done:v => vis(v).me && (vis(v).me.industry >= 3 || vis(v).me.shield >= 1), match:/扩张工业|构筑掩体/ },
+        { title:'广播或直接打击', desc:'坐标已知且科技足够时，点「打击 某文明」；打不过的高科技文明，可「广播」它坐标借刀杀人，但自己也会暴露。',
+          active:v => vis(v).me && vis(v).me.tech >= 2, done:v => (vis(v).events || []).some(e => /广播|打击|摧毁/.test(e.text || '')), match:/广播|打击/ },
+        { title:'成为最后的幸存者', desc:'隐藏自己、清除威胁；核心归零的文明将永远熄灭。',
+          active:v => v.status === 'playing', done:v => v.status === 'finished', match:/打击|静默观测/ }
+      ]
+    },
     selftest: {
       name: '骰子工坊', tag: '三回合掷骰 · 快速上手', skin: 'lab',
       rules: [
@@ -139,79 +162,47 @@
 
   function seatStrip(v, theme) {
     const ps = v.players || [];
-    return `<div class="seat-strip ${theme}">${ps.map((p, i) =>
-      `<div class="seat-chip ${v.status === 'playing' && v.visual && v.visual.turn === i ? 'turn' : ''}">
+    const gv = vis(v);
+    const turnIdx = v.visual && (typeof v.visual.turn === 'number') ? v.visual.turn : -1;
+    return `<div class="seat-strip ${theme}">${ps.map((p, i) => {
+      const active = v.status === 'playing' && (typeof v.visual.turn === 'number' ? i === turnIdx : false);
+      let extra = '';
+      if (theme === 'catan' && gv.players) {
+        const info = gv.players.find(x => x.username === p.username);
+        if (info) extra = `<em class="seat-vp">${info.vp} 分</em>`;
+      }
+      if (theme === 'ddz' && gv.players) {
+        const info = gv.players.find(x => x.name === p.name);
+        if (info) extra = `<em class="seat-count">${info.count} 张</em>`;
+      }
+      return `<div class="seat-chip ${active ? 'turn' : ''} ${theme}">
+        <span class="seat-dot c${i}"></span>
         <span class="seat-av">${p.isBot ? '🤖' : '👤'}</span>
-        <span>${esc(p.name)}</span>${p.isBot ? '<em>AI</em>' : ''}</div>`).join('')}</div>`;
+        <span class="seat-name">${esc(p.name)}</span>${p.isBot ? '<em>AI</em>' : ''}${extra}</div>`;
+    }).join('')}</div>`;
   }
 
-  // ---------- 五套完全不同的舞台皮肤 ----------
+  function frame(theme, inner, extra) {
+    return `<div class="game-frame gf-${theme}">${inner}${extra || ''}</div>`;
+  }
+
   function skinDdz(v) {
-    const g = vis(v);
-    const bid = g.phase === 'bid';
-    return `<div class="ddz-table">
-      <div class="ddz-topbar"><span>♠ ♥ ♣ ♦ 斗地主牌桌</span><span class="ddz-mult">${bid ? '叫分阶段' : '倍数 ×' + esc((v.uiSpec && v.uiSpec.lines[0] || '').match(/×(\d+)/) ? (v.uiSpec.lines[0].match(/×(\d+)/)[1]) : '1')}</span></div>
-      ${seatStrip(v, 'ddz')}
-      <div class="ddz-felt">
-        <div class="ddz-felt-inner">${rawVisual(v)}</div>
-      </div>
-      <div class="ddz-foot"><span>🃏 先出完手牌者胜</span><span>${bid ? '叫分最高者拿底牌' : '炸弹 / 王炸可压任何牌型'}</span></div>
-    </div>`;
+    return frame('ddz', `${seatStrip(v, 'ddz')}${rawVisual(v)}`);
   }
-
   function skinCatan(v) {
-    const g = vis(v), res = g.myRes || {};
-    const resBar = Object.keys(RES).map(k =>
-      `<div class="res-chip r-${k}"><b>${RES[k]}</b><span>${res[k] || 0}</span></div>`).join('');
-    return `<div class="catan-board">
-      <div class="catan-head"><span>🏝️ 卡坦岛 · 拓荒地图</span><span>${g.lastRoll ? '🎲 ' + esc(g.lastRoll.d1 + '+' + g.lastRoll.d2 + '=' + g.lastRoll.total) : '等待掷骰'}</span></div>
-      ${seatStrip(v, 'catan')}
-      <div class="catan-map"><div class="catan-map-inner">${rawVisual(v)}</div></div>
-      <div class="catan-res"><div class="catan-res-title">我的资源仓</div><div class="res-row">${resBar}</div>
-        <div class="cost-legend">🛤️道路 木+砖 &nbsp;｜&nbsp; 🏠村落 木+砖+羊+麦 &nbsp;｜&nbsp; 🏰城市 2麦+3矿 &nbsp;｜&nbsp; 10分获胜</div></div>
-    </div>`;
+    return frame('catan', `${seatStrip(v, 'catan')}${rawVisual(v)}`);
   }
-
   function skinTtr(v) {
-    const g = vis(v);
-    const face = (g.face || []).map(c =>
-      `<span class="ttr-card c-${esc(c.color)}">${COLOR_ICON[c.color] || '🚂'} ${esc(c.color)}</span>`).join('');
-    const tickets = (g.myTickets || []).map(t => {
-      const a = g.cities && g.cities[t.a] ? (CITY_NAME[g.cities[t.a].name] || g.cities[t.a].name) : t.a;
-      const b = g.cities && g.cities[t.b] ? (CITY_NAME[g.cities[t.b].name] || g.cities[t.b].name) : t.b;
-      return `<span class="ttr-ticket">🎫 ${esc(a)} → ${esc(b)} <b>+${t.points}</b></span>`;
-    }).join('');
-    return `<div class="ttr-map">
-      <div class="ttr-head"><span>🚂 TICKET TO RIDE · 北美铁路</span><span>格子路线 · 机车万能</span></div>
-      ${seatStrip(v, 'ttr')}
-      <div class="ttr-canvas"><div class="ttr-rail-deco"></div>${rawVisual(v)}</div>
-      <div class="ttr-rack"><div class="ttr-rack-row"><b>明牌车厢</b>${face || '<span class="muted">已抽空</span>'}</div>
-        <div class="ttr-rack-row"><b>我的目标</b>${tickets || '<span class="muted">点「抽目标卡」领取行程</span>'}</div></div>
-    </div>`;
+    return frame('ttr', `${seatStrip(v, 'ttr')}${rawVisual(v)}`);
   }
-
   function skinAvalon(v) {
-    const g = vis(v);
-    const quests = Array.from({ length: 5 }, (_, i) => {
-      const r = (g.results || [])[i];
-      const cls = r === 'success' ? 'good' : r === 'fail' ? 'evil' : i === g.quest ? 'now' : '';
-      return `<div class="av-quest ${cls}"><span>${i + 1}</span></div>`;
-    }).join('');
-    return `<div class="av-table">
-      <div class="av-head"><span>🗡️ 阿瓦隆 · 圆桌会议</span><span>否决 ${g.voteTrack || 0}/5</span></div>
-      ${seatStrip(v, 'av')}
-      <div class="av-ring"><div class="av-ring-inner">${rawVisual(v)}</div></div>
-      <div class="av-quests"><span class="av-quests-label">任务进度</span>${quests}<span class="av-quests-tip">好人 3 胜且梅林存活即胜</span></div>
-    </div>`;
+    return frame('av', rawVisual(v));
   }
-
   function skinLab(v) {
-    return `<div class="lab-console">
-      <div class="lab-head"><span>🎲 科技喵 · 骰子工坊</span><span>联机 / AI / 脱敏验证</span></div>
-      ${seatStrip(v, 'lab')}
-      <div class="lab-screen">${rawVisual(v)}</div>
-      <div class="lab-foot"><span>3 轮 · 高分获胜</span><span>服务端权威判定</span></div>
-    </div>`;
+    return frame('lab', rawVisual(v));
+  }
+  function skinDf(v) {
+    return frame('df', rawVisual(v));
   }
 
   // ---------- 教程面板 ----------
@@ -253,7 +244,7 @@
       el.className = 'visual-stage gskin-' + META[v.gameId].skin;
       if (v.status === 'waiting') {
         el.innerHTML = `<div class="waiting-hero gskin-${META[v.gameId].skin}">
-          <div class="waiting-emblem">${({ dou_dizhu:'🃏', catan:'🏝️', ticket_to_ride:'🚂', avalon:'🗡️', selftest:'🎲' })[v.gameId] || '🎲'}</div>
+          <div class="waiting-emblem">${({ dou_dizhu:'🃏', catan:'🏝️', ticket_to_ride:'🚂', avalon:'🗡️', selftest:'🎲', dark_forest:'🌌' })[v.gameId] || '🎲'}</div>
           <h3>${esc(v.gameName)}</h3><p>${esc(META[v.gameId].tag)}</p>
           <div class="waiting-rule">${META[v.gameId].rules.slice(0, 2).map(r => esc(r)).join('<br>')}</div>
         </div>`;
@@ -261,7 +252,7 @@
       }
       const map = {
         dou_dizhu: skinDdz, catan: skinCatan, ticket_to_ride: skinTtr,
-        avalon: skinAvalon, selftest: skinLab
+        avalon: skinAvalon, selftest: skinLab, dark_forest: skinDf
       };
       el.innerHTML = map[v.gameId](v);
     },

@@ -14,8 +14,8 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <meta property="og:image" content="/assets/cover.jpg">
   <script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
-  <link rel="stylesheet" href="/style.css?v=20261231b">
-  <link rel="stylesheet" href="/game_ui.css?v=20261231b">
+  <link rel="stylesheet" href="/style.css?v=20270101a">
+  <link rel="stylesheet" href="/game_ui.css?v=20270101a">
 </head>
 <body>
   <canvas id="starfield"></canvas>
@@ -124,23 +124,6 @@
         </div>
         <div id="stage-body" class="stage-body">选一款桌游创建或加入房间，开始联机对局。</div>
         <div id="stage-actions" class="stage-actions"></div>
-        <!-- 沙盘式侧边小工具栏：点击弹出对应浮层，平时不占地图空间 -->
-        <div id="top-peek-btn" class="top-peek-btn hidden" title="展开顶栏">☰ 菜单</div>
-        <div id="side-rail" class="side-rail hidden">
-          <button class="rail-btn" data-panel="res" title="物资与状态">🎒<span>物资</span></button>
-          <button class="rail-btn" data-panel="act" title="行动与建造">🏗️<span>行动</span></button>
-          <button class="rail-btn" data-panel="trade" title="交易（玩家/银行/港口）">🤝<span>交易</span></button>
-          <button class="rail-btn" data-panel="dev" title="发展卡与装备">🃏<span>卡牌</span></button>
-          <button class="rail-btn" data-panel="log" title="对局日志">📜<span>日志</span></button>
-          <button class="rail-btn" data-panel="chat" title="聊天浮窗">💬<span>聊天</span></button>
-          <button class="rail-btn hidden" id="rail-embed" data-panel="embed" title="小白币结算与退出">💰<span>结算</span></button>
-          <button class="rail-btn" data-panel="layout" title="布局与操作设置">⚙️<span>设置</span></button>
-          <button class="rail-btn rail-exit" data-panel="exit" title="退出房间">🚪<span>退出</span></button>
-        </div>
-        <div id="side-popover" class="side-popover hidden">
-          <div class="pop-head"><strong id="pop-title">面板</strong><button class="mini-btn" id="pop-close">✕</button></div>
-          <div id="pop-body" class="pop-body"></div>
-        </div>
         <div class="room-bar">
           <button class="btn primary" id="btn-start-game" disabled>开始对局</button>
           <button class="btn ghost" id="btn-add-bot" disabled>＋ 服务端 AI</button>
@@ -236,6 +219,24 @@
     </section>
   </div>
 
+  <!-- 侧边工具栏与浮层放在最外层，对局与内嵌网页共用 -->
+  <div id="top-peek-btn" class="top-peek-btn hidden" title="展开顶栏">☰ 菜单</div>
+  <div id="side-rail" class="side-rail hidden">
+    <button class="rail-btn" data-panel="res" title="物资与状态">🎒<span>物资</span></button>
+    <button class="rail-btn" data-panel="act" title="行动与建造">🏗️<span>行动</span></button>
+    <button class="rail-btn" data-panel="trade" title="交易（玩家/银行/港口）">🤝<span>交易</span></button>
+    <button class="rail-btn" data-panel="dev" title="发展卡与装备">🃏<span>卡牌</span></button>
+    <button class="rail-btn" data-panel="log" title="对局日志">📜<span>日志</span></button>
+    <button class="rail-btn" data-panel="chat" title="聊天浮窗">💬<span>聊天</span></button>
+    <button class="rail-btn hidden" id="rail-embed" data-panel="embed" title="小白币结算与退出">💰<span>结算</span></button>
+    <button class="rail-btn" data-panel="layout" title="布局与操作设置">⚙️<span>设置</span></button>
+    <button class="rail-btn rail-exit" data-panel="exit" title="退出房间">🚪<span>退出</span></button>
+  </div>
+  <div id="side-popover" class="side-popover hidden">
+    <div class="pop-head"><strong id="pop-title">面板</strong><button class="mini-btn" id="pop-close">✕</button></div>
+    <div id="pop-body" class="pop-body"></div>
+  </div>
+
   <aside id="tutorial-panel" class="tut-panel hidden"></aside>
   <div id="img-preview" class="img-preview hidden"><img alt="预览"><button class="mini-btn">✕ 关闭</button></div>
 
@@ -247,10 +248,10 @@
   </div>
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/fx.js?v=20261231b"></script>
-  <script src="/game_ui.js?v=20261231b"></script>
-  <script src="/visual.js?v=20261231b"></script>
-  <script src="/app.js?v=20261231b"></script>
+  <script src="/fx.js?v=20270101a"></script>
+  <script src="/game_ui.js?v=20270101a"></script>
+  <script src="/visual.js?v=20270101a"></script>
+  <script src="/app.js?v=20270101a"></script>
   <script>
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       navigator.serviceWorker.register('/service-worker.js').catch(() => {});

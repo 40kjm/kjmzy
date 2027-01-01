@@ -7,6 +7,7 @@ const GAMES = [
   { id:'catan', n:4, bots:3 },
   { id:'ticket_to_ride', n:3, bots:2 },
   { id:'avalon', n:5, bots:4 },
+  { id:'dark_forest', n:4, bots:3 },
   { id:'selftest', file:'dice', n:3, bots:2 }
 ];
 function makeRoom(n, allBot, botCount) {

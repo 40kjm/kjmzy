@@ -330,7 +330,7 @@ function view(room, username) {
   return {
     uiSpec: { title: '斗地主 · 桌面', lines, buttons: buttons.slice(0, 10) },
     visual: {
-      game: 'dou_dizhu', phase: g.phase, bottom: g.phase === 'play' ? g.bottom.map(c => ({ rank: c.rank, suit: c.suit })) : null,
+      game: 'dou_dizhu', phase: g.phase, myName: me ? me.name : '', bottom: g.phase === 'play' ? g.bottom.map(c => ({ rank: c.rank, suit: c.suit })) : null,
       myHand: me ? (me.hand || []).map(c => ({ id: c.id, rank: c.rank, suit: c.suit })) : [],
       lastPlay: g.lastPlay, players: room.players.map(p => ({ name: p.name, count: (p.hand || []).length, landlord: !!p.landlord, isBot: !!p.isBot })),
       turn: room.state.turn, result: g.result || null,
